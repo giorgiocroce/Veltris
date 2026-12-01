@@ -1,0 +1,97 @@
+# VELTRIS in locale: `docker compose up --build`, poi http://localhost:3000
+# Al primo avvio vengono generate le password (volume "secrets"), create le tabelle e caricati i dati dimostrativi.
+name: veltris
+
+x-app: &app
+  build: .
+  image: veltris:local
+  init: true
+  restart: unless-stopped
+  volumes:
+    - secrets:/run/veltris:ro
+  environment: &app-env
+    NODE_ENV: production
+    TZ: Europe/Rome
+
+services:
+  secrets:
+    image: veltris:local
+    build: .
+    entrypoint: ["/app/infra/docker/gen-secrets.sh"]
+    volumes:
+      - secrets:/run/veltris
+    restart: "no"
+
+  db:
+    image: postgres:16.11-alpine
+    restart: unless-stopped
+    depends_on:
+      secrets:
+        condition: service_completed_successfully
+    environment:
+      POSTGRES_USER: veltris
+      POSTGRES_DB: veltris
+      POSTGRES_PASSWORD_FILE: /run/veltris/db_password
+      TZ: Europe/Rome
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - secrets:/run/veltris:ro
+      - ./infra/db/init-app-user.sh:/docker-entrypoint-initdb.d/10-app-user.sh:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U veltris -d veltris"]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+
+  setup:
+    <<: *app
+    restart: "no"
+    command: ["/app/infra/docker/setup.sh"]
+    environment:
+      <<: *app-env
+      SEED_DEMO: ${SEED_DEMO:-true}
+    depends_on:
+      db:
+        condition: service_healthy
+
+  api:
+    <<: *app
+    command: ["node", "apps/api/dist/main.js"]
+    environment:
+      <<: *app-env
+      API_PORT: "4000"
+      STORAGE_DIR: /data/storage
+      COOKIE_SECURE: ${COOKIE_SECURE:-false}
+    volumes:
+      - secrets:/run/veltris:ro
+      - storage:/data/storage
+    depends_on:
+      setup:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://localhost:4000/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+
+  worker:
+    <<: *app
+    command: ["node", "apps/worker/dist/main.js"]
+    depends_on:
+      setup:
+        condition: service_completed_successfully
+
+  web:
+    <<: *app
+    working_dir: /app/apps/web
+    command: ["node", "node_modules/next/dist/bin/next", "start", "-p", "3000"]
+    ports:
+      - "3000:3000"
+    depends_on:
+      api:
+        condition: service_healthy
+
+volumes:
+  pgdata:
+  storage:
+  secrets:

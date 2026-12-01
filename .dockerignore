@@ -1,0 +1,10 @@
+**/node_modules
+**/dist
+**/.next
+**/*.tsbuildinfo
+.git
+.env
+**/.env
+**/.env.local.sh
+storage
+coverage

@@ -8,7 +8,7 @@
     "dev": "tsc -p tsconfig.json --watch --preserveWatchOutput & node --watch dist/main.js",
     "start": "node dist/main.js",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "test": "node --test dist/test/"
+    "test:e2e": "node --test \"test/*.test.mjs\""
   },
   "dependencies": {
     "@nestjs/common": "11.1.6",

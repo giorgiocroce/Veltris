@@ -4,7 +4,8 @@
  * un utente per ogni ruolo e circa due anni di dati economici, operativi, del personale e della sicurezza.
  * Tutti i dati sono inventati e generati in modo deterministico.
  *
- * Uso: DATABASE_URL=... node dist/seed.js   (cancella e ricrea i dati dimostrativi)
+ * Uso: DATABASE_URL=... node dist/seed.js            (solo su database vuoto)
+ *      DATABASE_URL=... node dist/seed.js --reset    (CANCELLA tutti i dati e ricrea quelli dimostrativi)
  */
 import { PrismaClient, Prisma } from '@prisma/client';
 import bcrypt from 'bcryptjs';
@@ -57,6 +58,13 @@ async function wipe() {
 async function main() {
   console.log('VELTRIS seed: sincronizzo i permessi…');
   await syncPermissions(prisma);
+  const existing = await prisma.tenant.count();
+  if (existing > 0 && !process.argv.includes('--reset')) {
+    console.error(`Il database contiene già ${existing} clienti: i dati dimostrativi non vengono caricati per non sovrascriverli.`);
+    console.error('Per cancellare TUTTI i dati e ricaricare la demo, eseguire esplicitamente: node dist/seed.js --reset');
+    process.exitCode = 2;
+    return;
+  }
   await wipe();
 
   const hash = await bcrypt.hash(DEMO_PASSWORD, 10);

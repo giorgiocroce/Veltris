@@ -244,7 +244,6 @@ export const DEFAULT_ROLES: DefaultRole[] = [
     dataScope: 'assigned',
     permissions: pick(
       has([
-        'intelligence.dashboard.view',
         'operations.task.view',
         'people.leave.view',
         'people.leave.create',

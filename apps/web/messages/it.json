@@ -1,0 +1,30 @@
+{
+  "app": { "name": "VELTRIS", "payoff": "One platform. Total control." },
+  "nav": {
+    "dashboard": "Dashboard",
+    "operations": "Operations",
+    "finance": "Finance",
+    "safety": "Safety",
+    "people": "People",
+    "intelligence": "Intelligence",
+    "registry": "Anagrafiche",
+    "documents": "Documenti",
+    "deadlines": "Scadenze",
+    "settings": "Impostazioni"
+  },
+  "common": {
+    "new": "Nuovo",
+    "save": "Salva",
+    "cancel": "Annulla",
+    "delete": "Elimina",
+    "edit": "Modifica",
+    "export": "Esporta",
+    "search": "Cerca",
+    "filters": "Filtri",
+    "approve": "Approva",
+    "reject": "Rifiuta",
+    "loading": "Caricamento…",
+    "empty": "Nessun elemento",
+    "notAvailable": "Non ancora disponibile"
+  }
+}
