@@ -47,6 +47,50 @@ export function productionToInvoice(production: number, invoiced: number): numbe
   return fromCents(toCents(production) - toCents(invoiced));
 }
 
+export interface Forecast {
+  /** Ricavo a vita intera: budget ricavi in vigore, altrimenti importo contrattuale */
+  revenueAtCompletion: number;
+  /** Costo ancora da sostenere per finire la commessa */
+  costToComplete: number;
+  /** Costo previsto a finire = costi sostenuti + costo a finire */
+  costAtCompletion: number;
+  marginAtCompletion: number;
+  marginAtCompletionPct: number | null;
+  method: 'budget_residuo' | 'proiezione_avanzamento';
+}
+
+/**
+ * Previsione a finire della commessa.
+ * - Con un budget dei costi: costo a finire = budget dei costi non ancora maturato (budget × (1 − avanzamento)),
+ *   cioè il lavoro residuo valorizzato a budget; gli extracosti già sostenuti restano nel consuntivo.
+ * - Senza budget ma con avanzamento > 0: proiezione lineare dei costi sostenuti sull'avanzamento.
+ * Restituisce null se non ci sono elementi per stimare (né budget né avanzamento, oppure nessun ricavo atteso).
+ */
+export function forecastAtCompletion(i: { actualCosts: number; budgetCosts: number; budgetRevenues: number; contractAmount: number; progressPct: number }): Forecast | null {
+  const revenue = i.budgetRevenues > 0 ? i.budgetRevenues : i.contractAmount;
+  if (!(revenue > 0)) return null;
+  const progress = Math.min(Math.max(i.progressPct, 0), 100);
+  let costToComplete: number;
+  let method: Forecast['method'];
+  if (i.budgetCosts > 0) {
+    costToComplete = fromCents(Math.max(0, Math.round((toCents(i.budgetCosts) * (100 - progress)) / 100)));
+    method = 'budget_residuo';
+  } else if (progress > 0) {
+    const eac = Math.round((toCents(i.actualCosts) * 100) / progress);
+    costToComplete = fromCents(Math.max(0, eac - toCents(i.actualCosts)));
+    method = 'proiezione_avanzamento';
+  } else return null;
+  const costAtCompletion = fromCents(toCents(i.actualCosts) + toCents(costToComplete));
+  return {
+    revenueAtCompletion: fromCents(toCents(revenue)),
+    costToComplete,
+    costAtCompletion,
+    marginAtCompletion: margin(revenue, costAtCompletion),
+    marginAtCompletionPct: marginPct(revenue, costAtCompletion),
+    method,
+  };
+}
+
 export function round2(n: number): number {
   return Math.round((n + Number.EPSILON) * 100) / 100;
 }
@@ -70,6 +114,8 @@ export function economicKpis(revenues: number, costs: number): EconomicKpis {
 }
 
 export const KPI_DEFINITIONS = [
+  { key: 'costAtCompletion', label: 'Costo previsto a finire', formula: 'Costi sostenuti + budget costi × (1 − avanzamento); senza budget: costi sostenuti ÷ avanzamento' },
+  { key: 'marginAtCompletion', label: 'Margine previsto a finire', formula: 'Ricavo a vita intera (budget ricavi o importo contrattuale) − Costo previsto a finire' },
   { key: 'revenues', label: 'Ricavi totali', formula: 'Σ ricavi di competenza nel periodo' },
   { key: 'costs', label: 'Costi totali', formula: 'Σ costi di competenza nel periodo' },
   { key: 'margin', label: 'Margine lordo', formula: 'Ricavi − Costi' },

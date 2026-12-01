@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { Prisma } from '@veltris/db';
-import { economicKpis, marginPct, variance, productionToInvoice, sumAmounts, fromCents, toCents } from '@veltris/shared';
+import { economicKpis, forecastAtCompletion, marginPct, variance, productionToInvoice, sumAmounts, fromCents, toCents } from '@veltris/shared';
 import { ctx, db } from '../core/context';
 import { ResourceService } from '../core/resource.service';
 import { toDate } from '../core/serialize';
@@ -222,6 +222,9 @@ export class AnalyticsService {
       // Costo a budget "maturato" in proporzione all'avanzamento: confronto omogeneo a commessa in corso
       const earnedBudgetCost = fromCents(Math.round((toCents(bt.costs) * progress) / 100));
       const v = variance(costsV, earnedBudgetCost);
+      // La previsione a finire ha senso solo sull'intera vita della commessa: non con filtri di periodo o parziali
+      const partial = !!(f.from || f.to || f.subprojectId || f.categoryId || f.supplierId || f.costCenterId);
+      const forecast = partial ? null : forecastAtCompletion({ actualCosts: costsV, budgetCosts: bt.costs, budgetRevenues: bt.revenues, contractAmount: n(p.contractAmount), progressPct: progress });
       return {
         id: p.id, code: p.code, name: p.name, status: p.status, customer: p.customer?.name ?? null,
         manager: p.manager ? `${p.manager.lastName} ${p.manager.firstName}` : null,
@@ -229,7 +232,7 @@ export class AnalyticsService {
         ...economicKpis(revenues, costsV),
         production, invoiced: inv, toInvoice: productionToInvoice(production, inv), progress,
         budgetInitial: bi, budgetCurrent: bt, budgetVersion: b?.current?.versionNo ?? null,
-        earnedBudgetCost, costVariance: v.value, costVariancePct: v.pct,
+        earnedBudgetCost, costVariance: v.value, costVariancePct: v.pct, forecast,
         late: !!(p.endDate && p.status === 'aperta' && p.endDate < new Date() ),
       };
     });

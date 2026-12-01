@@ -69,7 +69,7 @@ export class IntelligenceController {
       const from = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth() - 11, 1));
       data.trend = await this.analytics.monthly({ from: iso(from), to: iso(today) });
     }
-    if (want('projects_margin')) data.projects_margin = (await this.analytics.byProject({}, ['aperta'])).map((x) => ({ id: x.id, code: x.code, name: x.name, revenues: x.revenues, costs: x.costs, marginPct: x.marginPct, progress: x.progress, costVariancePct: x.costVariancePct }));
+    if (want('projects_margin')) data.projects_margin = (await this.analytics.byProject({}, ['aperta'])).map((x) => ({ id: x.id, code: x.code, name: x.name, revenues: x.revenues, costs: x.costs, marginPct: x.marginPct, progress: x.progress, costVariancePct: x.costVariancePct, forecast: x.forecast }));
     if (want('deadlines')) {
       const allowedModules = ['operations', 'safety', 'people', 'core'].filter((m) => [...p].some((x) => x.startsWith(`${m}.`)));
       const where: any = { companyId: c.companyId, status: 'open', module: { in: allowedModules }, dueDate: { lte: new Date(Date.now() + 30 * 86400000) } };

@@ -48,6 +48,7 @@ export function ProjectMarginTable({ rows, limit }: { rows: any[]; limit?: numbe
             <th className="py-2 pr-3 text-right">Ricavi</th>
             <th className="py-2 pr-3 text-right">Costi</th>
             <th className="py-2 pr-3 text-right">Margine</th>
+            <th className="py-2 pr-3 text-right" title="Margine previsto a fine commessa: ricavo a vita intera meno costi sostenuti e costo a finire">A finire</th>
             <th className="py-2 pr-3">Avanzamento</th>
             <th className="py-2 text-right">Scost. costi</th>
           </tr>
@@ -63,6 +64,7 @@ export function ProjectMarginTable({ rows, limit }: { rows: any[]; limit?: numbe
               <td className="tabular py-2 pr-3 text-right">{fmtEur(p.revenues, 0)}</td>
               <td className="tabular py-2 pr-3 text-right">{fmtEur(p.costs, 0)}</td>
               <td className={cx('tabular py-2 pr-3 text-right font-medium', p.marginPct == null ? 'text-slate-400' : p.marginPct < 0 ? 'text-red-600' : p.marginPct < 5 ? 'text-amber-600' : 'text-emerald-700')}>{fmtPct(p.marginPct)}</td>
+              <td className={cx('tabular py-2 pr-3 text-right', p.forecast?.marginAtCompletionPct == null ? 'text-slate-400' : p.forecast.marginAtCompletionPct < 0 ? 'font-medium text-red-600' : p.forecast.marginAtCompletionPct < 5 ? 'text-amber-600' : 'text-emerald-700')}>{p.forecast ? fmtPct(p.forecast.marginAtCompletionPct) : 'n.d.'}</td>
               <td className="py-2 pr-3">
                 <div className="flex items-center gap-2">
                   <div className="h-1.5 w-20 overflow-hidden rounded-full bg-slate-100">

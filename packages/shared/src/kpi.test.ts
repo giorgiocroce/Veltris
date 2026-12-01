@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { margin, marginPct, costIncidencePct, variance, productionToInvoice, sumAmounts, economicKpis } from './kpi';
+import { margin, marginPct, costIncidencePct, variance, productionToInvoice, sumAmounts, economicKpis, forecastAtCompletion } from './kpi';
 
 test('margine = ricavi - costi', () => {
   assert.equal(margin(1000, 750.25), 249.75);
@@ -40,4 +40,17 @@ test('produzione da fatturare', () => {
 
 test('kpi economici aggregati', () => {
   assert.deepEqual(economicKpis(200, 150), { revenues: 200, costs: 150, margin: 50, marginPct: 25, costIncidencePct: 75 });
+});
+
+test('previsione a finire', () => {
+  // budget costi 800, avanzamento 40%, già spesi 400 (budget maturato 320): a finire 480, totale 880
+  assert.deepEqual(forecastAtCompletion({ actualCosts: 400, budgetCosts: 800, budgetRevenues: 1000, contractAmount: 950, progressPct: 40 }), {
+    revenueAtCompletion: 1000, costToComplete: 480, costAtCompletion: 880, marginAtCompletion: 120, marginAtCompletionPct: 12, method: 'budget_residuo',
+  });
+  // senza budget: proiezione dei costi sull'avanzamento, ricavo dal contratto
+  assert.deepEqual(forecastAtCompletion({ actualCosts: 300, budgetCosts: 0, budgetRevenues: 0, contractAmount: 1000, progressPct: 25 }), {
+    revenueAtCompletion: 1000, costToComplete: 900, costAtCompletion: 1200, marginAtCompletion: -200, marginAtCompletionPct: -20, method: 'proiezione_avanzamento',
+  });
+  assert.equal(forecastAtCompletion({ actualCosts: 300, budgetCosts: 0, budgetRevenues: 0, contractAmount: 1000, progressPct: 0 }), null);
+  assert.equal(forecastAtCompletion({ actualCosts: 300, budgetCosts: 500, budgetRevenues: 0, contractAmount: 0, progressPct: 10 }), null);
 });
