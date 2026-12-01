@@ -7,7 +7,7 @@ import { Bell, Building2, CalendarClock, ChevronDown, FolderOpen, HardHat, Landm
 import { fmtDateTime } from '@veltris/shared';
 import { api, setCompanyId } from '@/lib/api';
 import { Me, SessionContext } from '@/lib/session';
-import { NAV, allowed } from '@/lib/nav';
+import { AREAS, AreaContext, AreaKey, SHARED_GROUPS, areaGroups, areaHome, areaOfPath, availableAreas, loadArea, saveArea, useArea } from '@/lib/area';
 import { cx, Spinner } from './ui';
 import { Logo } from './logo';
 
@@ -24,10 +24,13 @@ function useOutside(ref: React.RefObject<HTMLElement | null>, close: () => void)
 function Sidebar({ me, onNavigate }: { me: Me; onNavigate?: () => void }) {
   const path = usePathname();
   const perms = useMemo(() => new Set(me.permissions), [me.permissions]);
-  const groups = NAV.map((g) => ({ ...g, items: g.items.filter((i) => allowed(perms, i.perm)) })).filter((g) => g.items.length);
+  const { area, areas, setArea } = useArea();
+  const groups = areaGroups(area, perms);
   const activeGroup = groups.find((g) => g.items.some((i) => path === i.href || path.startsWith(i.href + '/')))?.key;
   const [open, setOpen] = useState<Record<string, boolean>>({});
-  const isOpen = (k: string) => open[k] ?? k === activeGroup;
+  // il gruppo dell'area è sempre aperto; le anagrafiche condivise si aprono a richiesta
+  const isOpen = (k: string) => open[k] ?? (!SHARED_GROUPS.includes(k) || k === activeGroup);
+  const AreaIcon = area ? ICONS[area.icon] ?? FolderOpen : FolderOpen;
   const link = (href: string, label: ReactNode, exact = false) => {
     const active = exact ? path === href : path === href || path.startsWith(href + '/');
     return (
@@ -41,6 +44,19 @@ function Sidebar({ me, onNavigate }: { me: Me; onNavigate?: () => void }) {
       <div className="flex h-14 items-center px-4">
         <Logo />
       </div>
+      {area && (
+        <div className="mx-2 mb-3 rounded-md bg-white/5 px-3 py-2.5">
+          <div className="text-[11px] text-slate-400">Ufficio</div>
+          <div className="mt-0.5 flex items-center gap-2 text-sm font-semibold text-white">
+            <AreaIcon className="h-4 w-4 text-electric" /> {area.label}
+          </div>
+          {areas.length > 1 && (
+            <button onClick={() => { setArea(null); onNavigate?.(); }} className="mt-1.5 text-xs text-electric hover:underline">
+              Cambia ufficio
+            </button>
+          )}
+        </div>
+      )}
       <div className="flex-1 space-y-0.5 overflow-y-auto px-2 pb-4">
         <Link href="/dashboard" onClick={onNavigate} className={cx('flex items-center gap-2.5 rounded-md px-2.5 py-2 text-sm', path === '/dashboard' ? 'bg-electric text-white' : 'text-slate-300 hover:bg-white/5')}>
           <LayoutDashboard className="h-4 w-4" /> Dashboard
@@ -174,6 +190,7 @@ function CompanySwitcher({ me }: { me: Me }) {
         value={me.company?.id}
         onChange={(e) => {
           setCompanyId(e.target.value);
+          saveArea(me.user.id, e.target.value, null);
           qc.clear();
           router.push('/dashboard');
           router.refresh();
@@ -198,6 +215,11 @@ function UserMenu({ me }: { me: Me }) {
   useOutside(box, () => setOpen(false));
   const logout = async () => {
     await api.post('/auth/logout').catch(() => null);
+    try {
+      sessionStorage.removeItem('veltris.area');
+    } catch {
+      /* archiviazione non disponibile */
+    }
     qc.clear();
     location.href = '/login';
   };
@@ -236,10 +258,78 @@ function UserMenu({ me }: { me: Me }) {
   );
 }
 
+function AreaChooser({ me, areas, onPick }: { me: Me; areas: typeof AREAS; onPick: (k: AreaKey) => void }) {
+  return (
+    <div className="min-h-screen bg-canvas">
+      <header className="flex h-14 items-center justify-between bg-navy px-6">
+        <Logo />
+        <div className="rounded-md bg-white">
+          <UserMenu me={me} />
+        </div>
+      </header>
+      <main className="mx-auto max-w-5xl px-4 py-10 md:py-16">
+        <h1 className="text-2xl font-semibold tracking-tight text-navy md:text-3xl">In quale ufficio vuoi lavorare, {me.user.firstName}?</h1>
+        <p className="mt-2 text-sm text-slate-500">
+          {me.company?.name} · ruolo {me.role?.name}. Vedi solo gli uffici consentiti dal tuo ruolo; puoi cambiare ufficio in qualsiasi momento dal menu a sinistra.
+        </p>
+        <div className="mt-8 grid grid-cols-1 gap-4 sm:grid-cols-2">
+          {areas.map((a) => {
+            const Icon = ICONS[a.icon] ?? FolderOpen;
+            return (
+              <button key={a.key} onClick={() => onPick(a.key)} className="group flex flex-col items-start rounded-lg border border-slate-200 bg-white p-5 text-left shadow-[0_1px_2px_rgba(16,28,50,0.04)] transition hover:border-electric hover:shadow-md focus:outline-none focus-visible:ring-2 focus-visible:ring-electric/40">
+                <span className="flex h-10 w-10 items-center justify-center rounded-md bg-navy text-white group-hover:bg-electric">
+                  <Icon className="h-5 w-5" />
+                </span>
+                <span className="mt-4 text-lg font-semibold text-navy">{a.label}</span>
+                <span className="mt-1 text-sm text-slate-500">{a.description}</span>
+              </button>
+            );
+          })}
+        </div>
+      </main>
+    </div>
+  );
+}
+
 export function AppShell({ me, children }: { me: Me; children: ReactNode }) {
   const [mobile, setMobile] = useState(false);
+  const path = usePathname();
+  const router = useRouter();
+  const perms = useMemo(() => new Set(me.permissions), [me.permissions]);
+  const areas = useMemo(() => availableAreas(perms), [perms]);
+  const [areaKey, setAreaKey] = useState<AreaKey | null | undefined>(undefined);
+  useEffect(() => {
+    const saved = loadArea(me.user.id, me.company?.id);
+    setAreaKey(saved && areas.some((a) => a.key === saved) ? saved : areas.length === 1 ? areas[0].key : null);
+  }, [me.user.id, me.company?.id, areas]);
+  const setArea = (k: AreaKey | null) => {
+    saveArea(me.user.id, me.company?.id, k);
+    setAreaKey(k);
+  };
+  // seguendo un link o un risultato di ricerca verso un'altra area consentita, l'area cambia di conseguenza
+  useEffect(() => {
+    if (!areaKey) return;
+    const target = areaOfPath(path);
+    if (target && target !== areaKey && areas.some((a) => a.key === target)) setArea(target);
+  }, [path]); // eslint-disable-line react-hooks/exhaustive-deps
+  const area = areas.find((a) => a.key === areaKey) ?? null;
+  if (areaKey === undefined) return <FullPageSpinner />;
+  if (!area && areas.length > 0)
+    return (
+      <SessionContext.Provider value={me}>
+        <AreaChooser
+          me={me}
+          areas={areas}
+          onPick={(k) => {
+            setArea(k);
+            router.push(path === '/dashboard' || path === '/' ? areaHome(AREAS.find((a) => a.key === k)!, perms) : path);
+          }}
+        />
+      </SessionContext.Provider>
+    );
   return (
     <SessionContext.Provider value={me}>
+    <AreaContext.Provider value={{ area, areas, setArea }}>
       <div className="flex min-h-screen">
         <aside className="fixed inset-y-0 left-0 z-30 hidden w-60 lg:block">
           <Sidebar me={me} />
@@ -270,6 +360,7 @@ export function AppShell({ me, children }: { me: Me; children: ReactNode }) {
           <main className="mx-auto w-full max-w-[1500px] flex-1 p-4 md:p-6">{children}</main>
         </div>
       </div>
+    </AreaContext.Provider>
     </SessionContext.Provider>
   );
 }

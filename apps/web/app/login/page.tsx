@@ -27,6 +27,11 @@ function LoginInner() {
 
   const finish = async () => {
     qc.clear();
+    try {
+      sessionStorage.removeItem('veltris.area'); // a ogni accesso si sceglie l'area di lavoro
+    } catch {
+      /* archiviazione non disponibile */
+    }
     const me = await api.get('/auth/me').catch(() => null);
     if (me && !me.companies?.length && me.user?.isSuperAdmin) router.replace('/platform');
     else router.replace(target);

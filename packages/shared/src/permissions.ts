@@ -43,6 +43,11 @@ export const PERMISSION_RESOURCES: PermResource[] = [
   { module: 'core', resource: 'customer', label: 'Clienti', actions: CRUD },
   { module: 'core', resource: 'supplier', label: 'Fornitori', actions: CRUD },
   { module: 'core', resource: 'document', label: 'Documenti', actions: CRUD },
+  // Uffici in cui l'utente può entrare all'accesso (scelta dell'area di lavoro)
+  { module: 'core', resource: 'officeTecnico', label: 'Accesso Ufficio tecnico', actions: ['view'] },
+  { module: 'core', resource: 'officeAmministrativo', label: 'Accesso Ufficio Amministrativo', actions: ['view'] },
+  { module: 'core', resource: 'officeSicurezza', label: 'Accesso Ufficio Sicurezza', actions: ['view'] },
+  { module: 'core', resource: 'officePersonale', label: 'Accesso Ufficio Personale', actions: ['view'] },
 
   { module: 'operations', resource: 'project', label: 'Commesse', actions: CRUD },
   { module: 'operations', resource: 'site', label: 'Cantieri', actions: CRUD },
@@ -141,6 +146,7 @@ export const DEFAULT_ROLES: DefaultRole[] = [
     permissions: pick(
       any(
         mod('operations'),
+        res('core', 'officeTecnico'),
         res('core', 'customer', ['view', 'create', 'update']),
         res('core', 'supplier', ['view', 'create', 'update']),
         res('core', 'document', ['view', 'create', 'update', 'export']),
@@ -164,6 +170,7 @@ export const DEFAULT_ROLES: DefaultRole[] = [
     permissions: pick(
       any(
         mod('finance'),
+        res('core', 'officeAmministrativo'),
         res('operations', 'project', ['view', 'export']),
         res('operations', 'site', ['view']),
         res('operations', 'sal', ['view', 'export']),
@@ -184,6 +191,7 @@ export const DEFAULT_ROLES: DefaultRole[] = [
     permissions: pick(
       any(
         mod('safety'),
+        res('core', 'officeSicurezza'),
         res('people', 'employee', ['view']),
         res('people', 'assignment', ['view']),
         res('operations', 'project', ['view']),
@@ -202,6 +210,7 @@ export const DEFAULT_ROLES: DefaultRole[] = [
     permissions: pick(
       any(
         mod('people'),
+        res('core', 'officePersonale'),
         res('core', 'department'),
         res('core', 'document'),
         res('safety', 'training', ['view']),
@@ -220,6 +229,8 @@ export const DEFAULT_ROLES: DefaultRole[] = [
     dataScope: 'assigned',
     permissions: pick(
       any(
+        res('core', 'officeTecnico'),
+        res('core', 'officeSicurezza'),
         res('operations', 'project', ['view']),
         res('operations', 'site', ['view', 'update']),
         res('operations', 'task'),
@@ -244,6 +255,8 @@ export const DEFAULT_ROLES: DefaultRole[] = [
     dataScope: 'assigned',
     permissions: pick(
       has([
+        'core.officeTecnico.view',
+        'core.officePersonale.view',
         'operations.task.view',
         'people.leave.view',
         'people.leave.create',

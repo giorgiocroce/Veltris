@@ -58,6 +58,7 @@ Il gruppo dimostrativo "Gruppo Demo Costruzioni" ha due aziende (Demo Costruzion
 
 **Piattaforma**
 - Multi-cliente con isolamento a livello di database (Row Level Security), più aziende per cliente, utenti con ruoli diversi per azienda.
+- All'accesso si sceglie l'ufficio in cui lavorare (Ufficio tecnico, Amministrativo, Sicurezza, Personale): menu e dashboard mostrano solo quell'ufficio. Gli uffici accessibili sono abilitati per ruolo in **Impostazioni → Ruoli e permessi**; chi ha un solo ufficio entra direttamente.
 - 8 ruoli standard personalizzabili, ruoli su misura, matrice permessi per modulo, funzionalità e azione; visibilità "tutte le commesse" o "solo assegnate"; dati riservati (costo orario) protetti da permesso dedicato.
 - Accesso con password e verifica in due passaggi (TOTP), blocco dopo tentativi errati, cambio password obbligatorio al primo accesso.
 - Audit log non modificabile con stato prima/dopo di ogni modifica, consultabile ed esportabile.

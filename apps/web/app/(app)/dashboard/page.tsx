@@ -6,6 +6,7 @@ import { ArrowDown, ArrowUp, Building2, CheckCircle2, HardHat, LayoutGrid, Users
 import { fmtEur, fmtPct, fmtDate } from '@veltris/shared';
 import { api } from '@/lib/api';
 import { useSession } from '@/lib/session';
+import { useArea } from '@/lib/area';
 import { pctDelta, TASK_STATUS } from '@/lib/labels';
 import { Badge, Button, Card, Empty, ErrorBox, Kpi, Modal, PageHeader, Spinner, statusTone } from '@/components/ui';
 import { EconomicTrend } from '@/components/chart';
@@ -58,11 +59,17 @@ function Customize({ open, onClose, layout, available }: { open: boolean; onClos
 
 export default function DashboardPage() {
   const me = useSession();
+  const { area } = useArea();
   const [custom, setCustom] = useState(false);
   const q = useQuery({ queryKey: ['dashboard', me.company?.id], queryFn: () => api.get('/dashboard') });
   if (q.isLoading) return <Spinner />;
   if (q.isError) return <ErrorBox error={q.error} />;
-  const { layout, available, data } = q.data as { layout: string[]; available: { key: string; label: string }[]; data: any };
+  const raw = q.data as { layout: string[]; available: { key: string; label: string }[]; data: any };
+  // nella dashboard compaiono solo i riquadri pertinenti all'area di lavoro scelta
+  const inArea = (k: string) => !area || area.widgets === 'all' || area.widgets.includes(k);
+  const layout = raw.layout.filter(inArea);
+  const available = raw.available.filter((w) => inArea(w.key));
+  const data = raw.data;
   const eco = data.economics;
   const year = new Date().getFullYear();
 
@@ -202,7 +209,7 @@ export default function DashboardPage() {
     <>
       <PageHeader
         title={`Buongiorno, ${me.user.firstName}`}
-        subtitle={`${me.company?.name} · ${new Date().toLocaleDateString('it-IT', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}`}
+        subtitle={`${me.company?.name}${area ? ` · ${area.label}` : ''} · ${new Date().toLocaleDateString('it-IT', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}`}
         actions={<Button icon={<LayoutGrid className="h-4 w-4" />} onClick={() => setCustom(true)}>Personalizza</Button>}
       />
       {!layout.length && (
@@ -214,7 +221,7 @@ export default function DashboardPage() {
       )}
       {kpis.length > 0 && <div className="mb-4 grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">{kpis.map(kpi)}</div>}
       <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">{blocks.map(block)}</div>
-      {custom && <Customize open={custom} onClose={() => setCustom(false)} layout={layout} available={available} />}
+      {custom && <Customize open={custom} onClose={() => setCustom(false)} layout={raw.layout} available={raw.available} />}
     </>
   );
 }
