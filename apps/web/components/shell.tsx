@@ -3,15 +3,15 @@ import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Bell, Building2, CalendarClock, ChevronDown, FolderOpen, HardHat, Landmark, LayoutDashboard, LineChart, LogOut, Menu, Search, Settings, ShieldCheck, User, Users, X } from 'lucide-react';
+import { ArrowLeftRight, Bell, Building2, CalendarClock, CalendarRange, ChevronDown, FolderOpen, GraduationCap, HardHat, Landmark, LayoutDashboard, LineChart, LogOut, Menu, Search, Settings, ShieldCheck, User, Users, Wallet, X } from 'lucide-react';
 import { fmtDateTime } from '@veltris/shared';
 import { api, setCompanyId } from '@/lib/api';
 import { Me, SessionContext } from '@/lib/session';
-import { AREAS, AreaContext, AreaKey, SHARED_GROUPS, areaGroups, areaHome, areaOfPath, availableAreas, loadArea, saveArea, useArea } from '@/lib/area';
+import { AREAS, AreaContext, AreaKey, areaGroups, areaHome, areaIncludes, areaOfPath, availableAreas, loadArea, saveArea, useArea } from '@/lib/area';
 import { cx, Spinner } from './ui';
 import { Logo } from './logo';
 
-const ICONS: Record<string, any> = { HardHat, Landmark, ShieldCheck, Users, LineChart, FolderOpen, Settings };
+const ICONS: Record<string, any> = { HardHat, Landmark, ShieldCheck, Users, LineChart, FolderOpen, Settings, Wallet, GraduationCap, CalendarRange };
 
 function useOutside(ref: React.RefObject<HTMLElement | null>, close: () => void) {
   useEffect(() => {
@@ -28,8 +28,7 @@ function Sidebar({ me, onNavigate }: { me: Me; onNavigate?: () => void }) {
   const groups = areaGroups(area, perms);
   const activeGroup = groups.find((g) => g.items.some((i) => path === i.href || path.startsWith(i.href + '/')))?.key;
   const [open, setOpen] = useState<Record<string, boolean>>({});
-  // il gruppo dell'area è sempre aperto; le anagrafiche condivise si aprono a richiesta
-  const isOpen = (k: string) => open[k] ?? (!SHARED_GROUPS.includes(k) || k === activeGroup);
+  const isOpen = (k: string) => open[k] ?? true;
   const AreaIcon = area ? ICONS[area.icon] ?? FolderOpen : FolderOpen;
   const link = (href: string, label: ReactNode, exact = false) => {
     const active = exact ? path === href : path === href || path.startsWith(href + '/');
@@ -41,25 +40,20 @@ function Sidebar({ me, onNavigate }: { me: Me; onNavigate?: () => void }) {
   };
   return (
     <nav className="flex h-full flex-col bg-navy">
-      <div className="flex h-14 items-center px-4">
-        <Logo />
+      {/* Ogni ufficio si presenta come un'applicazione a sé: nome e icona dell'ufficio al posto del marchio generico */}
+      <div className="flex h-14 items-center gap-2.5 border-b border-white/10 px-4">
+        <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-electric text-white">
+          <AreaIcon className="h-4.5 w-4.5 h-[18px] w-[18px]" />
+        </span>
+        <span className="min-w-0 leading-tight">
+          <span className="block truncate text-sm font-semibold text-white">{area?.label ?? 'VELTRIS'}</span>
+          <span className="block text-[10px] font-medium uppercase tracking-[0.18em] text-slate-400">Veltris</span>
+        </span>
       </div>
-      {area && (
-        <div className="mx-2 mb-3 rounded-md bg-white/5 px-3 py-2.5">
-          <div className="text-[11px] text-slate-400">Ufficio</div>
-          <div className="mt-0.5 flex items-center gap-2 text-sm font-semibold text-white">
-            <AreaIcon className="h-4 w-4 text-electric" /> {area.label}
-          </div>
-          {areas.length > 1 && (
-            <button onClick={() => { setArea(null); onNavigate?.(); }} className="mt-1.5 text-xs text-electric hover:underline">
-              Cambia ufficio
-            </button>
-          )}
-        </div>
-      )}
+      <div className="pt-3" />
       <div className="flex-1 space-y-0.5 overflow-y-auto px-2 pb-4">
         <Link href="/dashboard" onClick={onNavigate} className={cx('flex items-center gap-2.5 rounded-md px-2.5 py-2 text-sm', path === '/dashboard' ? 'bg-electric text-white' : 'text-slate-300 hover:bg-white/5')}>
-          <LayoutDashboard className="h-4 w-4" /> Dashboard
+          <LayoutDashboard className="h-4 w-4" /> Home
         </Link>
         <Link href="/scadenze" onClick={onNavigate} className={cx('flex items-center gap-2.5 rounded-md px-2.5 py-2 text-sm', path === '/scadenze' ? 'bg-electric text-white' : 'text-slate-300 hover:bg-white/5')}>
           <CalendarClock className="h-4 w-4" /> Scadenze
@@ -79,6 +73,13 @@ function Sidebar({ me, onNavigate }: { me: Me; onNavigate?: () => void }) {
           );
         })}
       </div>
+      {areas.length > 1 && (
+        <div className="border-t border-white/10 px-2 py-2">
+          <button onClick={() => { setArea(null); onNavigate?.(); }} className="flex w-full items-center gap-2.5 rounded-md px-2.5 py-2 text-sm text-slate-300 hover:bg-white/5 hover:text-white">
+            <ArrowLeftRight className="h-4 w-4" /> Cambia ufficio
+          </button>
+        </div>
+      )}
       <div className="border-t border-white/10 px-4 py-3 text-[11px] text-slate-500">
         {me.tenant}
         <br />
@@ -90,6 +91,7 @@ function Sidebar({ me, onNavigate }: { me: Me; onNavigate?: () => void }) {
 }
 
 function GlobalSearch() {
+  const { area } = useArea();
   const [q, setQ] = useState('');
   const [deb, setDeb] = useState('');
   const [open, setOpen] = useState(false);
@@ -100,11 +102,17 @@ function GlobalSearch() {
     const t = setTimeout(() => setDeb(q.trim()), 250);
     return () => clearTimeout(t);
   }, [q]);
-  const res = useQuery({ queryKey: ['search', deb], queryFn: () => api.get<any[]>(`/search?q=${encodeURIComponent(deb)}`), enabled: deb.length >= 2 });
+  const res = useQuery({
+    queryKey: ['search', deb, area?.key],
+    queryFn: () => api.get<any[]>(`/search?q=${encodeURIComponent(deb)}`),
+    enabled: deb.length >= 2,
+    // la ricerca resta dentro l'ufficio: solo risultati che portano a pagine dell'ufficio
+    select: (groups) => (area ? groups.map((g: any) => ({ ...g, items: g.items.filter((i: any) => areaIncludes(area, i.href.split('?')[0])) })).filter((g: any) => g.items.length) : groups),
+  });
   return (
     <div ref={box} className="relative w-full max-w-md">
       <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
-      <input value={q} onChange={(e) => { setQ(e.target.value); setOpen(true); }} onFocus={() => setOpen(true)} placeholder="Cerca commesse, fornitori, dipendenti, documenti…" className="h-9 w-full rounded-md border border-slate-200 bg-slate-50 pl-9 pr-3 text-sm focus:border-electric focus:bg-white focus:outline-none focus:ring-2 focus:ring-electric/20" />
+      <input value={q} onChange={(e) => { setQ(e.target.value); setOpen(true); }} onFocus={() => setOpen(true)} placeholder={area ? `Cerca in ${area.label}…` : 'Cerca commesse, fornitori, dipendenti, documenti…'} className="h-9 w-full rounded-md border border-slate-200 bg-slate-50 pl-9 pr-3 text-sm focus:border-electric focus:bg-white focus:outline-none focus:ring-2 focus:ring-electric/20" />
       {open && deb.length >= 2 && (
         <div className="absolute z-40 mt-1 max-h-[70vh] w-full overflow-y-auto rounded-md border border-slate-200 bg-white py-1 shadow-xl">
           {res.isLoading ? (
@@ -244,6 +252,11 @@ function UserMenu({ me }: { me: Me }) {
               <Users className="h-4 w-4 text-slate-400" /> La mia scheda
             </Link>
           )}
+          {['core.company.view', 'core.user.view', 'core.role.view', 'core.audit.view'].some((c) => me.permissions.includes(c)) && (
+            <Link href={['/impostazioni/utenti', '/impostazioni/ruoli', '/impostazioni/azienda', '/impostazioni/audit'][['core.user.view', 'core.role.view', 'core.company.view', 'core.audit.view'].findIndex((c) => me.permissions.includes(c))]} onClick={() => setOpen(false)} className="flex items-center gap-2 px-3 py-2 hover:bg-slate-50">
+              <Settings className="h-4 w-4 text-slate-400" /> Impostazioni
+            </Link>
+          )}
           {me.user.isSuperAdmin && (
             <Link href="/platform" onClick={() => setOpen(false)} className="flex items-center gap-2 px-3 py-2 hover:bg-slate-50">
               <Settings className="h-4 w-4 text-slate-400" /> Console piattaforma
@@ -309,8 +322,10 @@ export function AppShell({ me, children }: { me: Me; children: ReactNode }) {
   // seguendo un link o un risultato di ricerca verso un'altra area consentita, l'area cambia di conseguenza
   useEffect(() => {
     if (!areaKey) return;
-    const target = areaOfPath(path);
-    if (target && target !== areaKey && areas.some((a) => a.key === target)) setArea(target);
+    const current = areas.find((a) => a.key === areaKey);
+    if (!current || areaIncludes(current, path)) return;
+    const target = areaOfPath(path, areas);
+    if (target) setArea(target);
   }, [path]); // eslint-disable-line react-hooks/exhaustive-deps
   const area = areas.find((a) => a.key === areaKey) ?? null;
   if (areaKey === undefined) return <FullPageSpinner />;

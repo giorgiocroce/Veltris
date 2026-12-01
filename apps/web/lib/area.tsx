@@ -18,43 +18,71 @@ export interface Area {
   widgets: string[] | 'all'; // riquadri della dashboard pertinenti
   deadlineModules: string[];
   perm: string; // permesso di accesso all'ufficio
+  /** menu dedicato dell'ufficio: sezioni con le pagine (href del menu generale) */
+  sections: { key: string; label: string; icon: string; hrefs: string[] }[];
 }
 
 /** I quattro uffici tra cui si sceglie all'accesso. */
 export const AREAS: Area[] = [
-  { key: 'tecnico', perm: 'core.officeTecnico.view', label: 'Ufficio tecnico', icon: 'HardHat', description: 'Commesse, cantieri, attività, pianificazione, SAL e problematiche', groups: ['operations'], widgets: ['kpi_projects', 'kpi_sites', 'tasks', 'issues', 'deadlines', 'approvals'], deadlineModules: ['operations', 'core'] },
-  { key: 'amministrativo', perm: 'core.officeAmministrativo.view', label: 'Ufficio Amministrativo', icon: 'Landmark', description: 'Costi, ricavi, budget, marginalità, import da Excel, cruscotto direzionale e report', groups: ['finance', 'intelligence'], widgets: 'all', deadlineModules: ['core'] },
-  { key: 'sicurezza', perm: 'core.officeSicurezza.view', label: 'Ufficio Sicurezza', icon: 'ShieldCheck', description: 'Documenti di sicurezza, formazione, idoneità, DPI, non conformità e incidenti', groups: ['safety'], widgets: ['kpi_sites', 'safety', 'deadlines', 'issues'], deadlineModules: ['safety'] },
-  { key: 'personale', perm: 'core.officePersonale.view', label: 'Ufficio Personale', icon: 'Users', description: 'Dipendenti, contratti, assegnazioni, presenze, ore su commessa, ferie e permessi', groups: ['people'], widgets: ['people', 'deadlines', 'approvals'], deadlineModules: ['people'] },
+  { key: 'tecnico', perm: 'core.officeTecnico.view', label: 'Ufficio tecnico', icon: 'HardHat', description: 'Commesse, cantieri, attività, pianificazione, SAL e problematiche', groups: ['operations'], widgets: ['kpi_projects', 'kpi_sites', 'tasks', 'issues', 'deadlines', 'approvals'], deadlineModules: ['operations', 'core'], sections: [
+    { key: 'commesse', label: 'Commesse e cantieri', icon: 'HardHat', hrefs: ['/operations/commesse', '/operations/cantieri', '/operations/fornitori-commessa'] },
+    { key: 'produzione', label: 'Produzione', icon: 'CalendarRange', hrefs: ['/operations/attivita', '/operations/pianificazione', '/operations/sal', '/operations/problematiche'] },
+    { key: 'anagrafiche', label: 'Anagrafiche e documenti', icon: 'FolderOpen', hrefs: ['/anagrafiche/clienti', '/anagrafiche/fornitori', '/documenti'] },
+  ] },
+  { key: 'amministrativo', perm: 'core.officeAmministrativo.view', label: 'Ufficio Amministrativo', icon: 'Landmark', description: 'Costi, ricavi, budget, marginalità, import da Excel, cruscotto direzionale e report', groups: ['finance', 'intelligence'], widgets: 'all', deadlineModules: ['core'], sections: [
+    { key: 'contabilita', label: 'Contabilità di commessa', icon: 'Landmark', hrefs: ['/finance', '/finance/costi', '/finance/ricavi', '/finance/budget', '/finance/import'] },
+    { key: 'tesoreria', label: 'Tesoreria', icon: 'Wallet', hrefs: ['/finance/flussi'] },
+    { key: 'direzione', label: 'Controllo e direzione', icon: 'LineChart', hrefs: ['/intelligence', '/intelligence/report'] },
+    { key: 'anagrafiche', label: 'Anagrafiche e documenti', icon: 'FolderOpen', hrefs: ['/anagrafiche/clienti', '/anagrafiche/fornitori', '/anagrafiche/centri-di-costo', '/finance/categorie-costo', '/finance/categorie-ricavo', '/documenti'] },
+  ] },
+  { key: 'sicurezza', perm: 'core.officeSicurezza.view', label: 'Ufficio Sicurezza', icon: 'ShieldCheck', description: 'Documenti di sicurezza, formazione, idoneità, DPI, non conformità e incidenti', groups: ['safety'], widgets: ['safety', 'deadlines', 'kpi_sites'], deadlineModules: ['safety'], sections: [
+    { key: 'sicurezza', label: 'Sicurezza in cantiere', icon: 'ShieldCheck', hrefs: ['/safety', '/safety/documenti', '/safety/segnalazioni'] },
+    { key: 'formazione', label: 'Formazione e idoneità', icon: 'GraduationCap', hrefs: ['/safety/formazione', '/safety/corsi', '/safety/idoneita'] },
+    { key: 'dpi', label: 'DPI', icon: 'HardHat', hrefs: ['/safety/dpi', '/safety/catalogo-dpi'] },
+    { key: 'anagrafiche', label: 'Imprese e documenti', icon: 'FolderOpen', hrefs: ['/anagrafiche/fornitori', '/documenti'] },
+  ] },
+  { key: 'personale', perm: 'core.officePersonale.view', label: 'Ufficio Personale', icon: 'Users', description: 'Dipendenti, contratti, assegnazioni, presenze, ore su commessa, ferie e permessi', groups: ['people'], widgets: ['people', 'deadlines', 'approvals'], deadlineModules: ['people'], sections: [
+    { key: 'personale', label: 'Personale', icon: 'Users', hrefs: ['/people', '/people/dipendenti', '/people/contratti', '/people/ruoli'] },
+    { key: 'presenze', label: 'Presenze e cantieri', icon: 'CalendarRange', hrefs: ['/people/assegnazioni', '/people/presenze', '/people/ore', '/people/ferie'] },
+    { key: 'anagrafiche', label: 'Organizzazione e documenti', icon: 'FolderOpen', hrefs: ['/anagrafiche/reparti', '/documenti'] },
+  ] },
 ];
 
-/** Gruppi comuni a tutti gli uffici (sempre nei limiti dei permessi): anagrafiche, documenti, impostazioni. */
-export const SHARED_GROUPS = ['core', 'settings'];
-export const SHARED_GROUP = 'core';
+const NAV_ITEMS = NAV.flatMap((g) => g.items);
+const navItem = (href: string) => NAV_ITEMS.find((i) => i.href === href);
+const matches = (path: string, href: string) => path === href || path.startsWith(href + '/');
 
 /**
  * Uffici consentiti: quelli abilitati nel ruolo (permessi `core.office*.view`, configurabili in Ruoli e permessi)
- * e con almeno una voce di menu accessibile. Un ruolo personalizzato creato prima di questi permessi, che non ne
- * ha nessuno, vede gli uffici in cui ha almeno una voce di menu.
+ * e con almeno una pagina accessibile. Un ruolo personalizzato creato prima di questi permessi, che non ne
+ * ha nessuno, vede gli uffici in cui ha almeno una pagina.
  */
 export function availableAreas(perms: Set<string>): Area[] {
-  const withMenu = AREAS.filter((a) => a.groups.some((g) => NAV.find((n) => n.key === g)?.items.some((i) => allowed(perms, i.perm))));
+  const withMenu = AREAS.filter((a) => areaGroups(a, perms).length > 0);
   const configured = AREAS.some((a) => perms.has(a.perm));
   return configured ? withMenu.filter((a) => perms.has(a.perm)) : withMenu;
 }
 
+/** Menu dedicato dell'ufficio, filtrato sui permessi del ruolo. */
 export function areaGroups(area: Area | null, perms: Set<string>): NavGroup[] {
-  const keys = area ? [...area.groups, ...SHARED_GROUPS] : SHARED_GROUPS;
-  return NAV.filter((g) => keys.includes(g.key)).map((g) => ({ ...g, items: g.items.filter((i) => allowed(perms, i.perm)) })).filter((g) => g.items.length);
+  if (!area) return [];
+  return area.sections
+    .map((s) => ({ key: s.key, label: s.label, icon: s.icon, items: s.hrefs.map(navItem).filter((i): i is NonNullable<typeof i> => !!i && allowed(perms, i.perm)) }))
+    .filter((g) => g.items.length);
 }
 
-/** Area a cui appartiene una pagina (per seguire link e ricerca verso un'altra area). */
-export function areaOfPath(path: string): AreaKey | null {
-  for (const a of AREAS) for (const g of a.groups) if (NAV.find((n) => n.key === g)?.items.some((i) => path === i.href || path.startsWith(i.href + '/'))) return a.key;
-  return null;
+/** La pagina fa parte dell'ufficio? (home, scadenze, profilo e impostazioni valgono per tutti) */
+export function areaIncludes(area: Area, path: string): boolean {
+  if (['/dashboard', '/scadenze', '/profilo'].includes(path) || path.startsWith('/impostazioni')) return true;
+  return area.sections.some((s) => s.hrefs.some((h) => matches(path, h)));
 }
 
-export const areaHome = (a: Area, perms: Set<string>) => areaGroups(a, perms)[0]?.items[0]?.href ?? '/dashboard';
+/** Primo ufficio (tra quelli dati) che contiene la pagina: serve per seguire un link verso un altro ufficio. */
+export function areaOfPath(path: string, among: Area[] = AREAS): AreaKey | null {
+  return among.find((a) => a.sections.some((s) => s.hrefs.some((h) => matches(path, h))))?.key ?? null;
+}
+
+export const areaHome = (_a: Area, _perms: Set<string>) => '/dashboard';
 
 const KEY = 'veltris.area';
 export function loadArea(userId: string, companyId: string | undefined): AreaKey | null {

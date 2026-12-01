@@ -6,7 +6,7 @@ import { ArrowDown, ArrowUp, Building2, CheckCircle2, HardHat, LayoutGrid, Users
 import { fmtEur, fmtPct, fmtDate } from '@veltris/shared';
 import { api } from '@/lib/api';
 import { useSession } from '@/lib/session';
-import { useArea } from '@/lib/area';
+import { areaIncludes, useArea } from '@/lib/area';
 import { pctDelta, TASK_STATUS } from '@/lib/labels';
 import { Badge, Button, Card, Empty, ErrorBox, Kpi, Modal, PageHeader, Spinner, statusTone } from '@/components/ui';
 import { EconomicTrend } from '@/components/chart';
@@ -61,7 +61,7 @@ export default function DashboardPage() {
   const me = useSession();
   const { area } = useArea();
   const [custom, setCustom] = useState(false);
-  const q = useQuery({ queryKey: ['dashboard', me.company?.id], queryFn: () => api.get('/dashboard') });
+  const q = useQuery({ queryKey: ['dashboard', me.company?.id, area?.key], queryFn: () => api.get(`/dashboard${area ? `?modules=${area.deadlineModules.join(',')}` : ''}`) });
   if (q.isLoading) return <Spinner />;
   if (q.isError) return <ErrorBox error={q.error} />;
   const raw = q.data as { layout: string[]; available: { key: string; label: string }[]; data: any };
@@ -70,6 +70,7 @@ export default function DashboardPage() {
   const layout = raw.layout.filter(inArea);
   const available = raw.available.filter((w) => inArea(w.key));
   const data = raw.data;
+  const approvals = (data.approvals ?? []).filter((a: any) => !area || areaIncludes(area, String(a.href).split('?')[0]));
   const eco = data.economics;
   const year = new Date().getFullYear();
 
@@ -186,8 +187,8 @@ export default function DashboardPage() {
       case 'approvals':
         return (
           <Card key={k} title="Approvazioni in attesa">
-            {data.approvals.length ? (
-              data.approvals.map((a: any) => (
+            {approvals.length ? (
+              approvals.map((a: any) => (
                 <LinkRow key={a.key} href={a.href} right={<Badge tone="blue">{a.count}</Badge>}>
                   {a.label}
                 </LinkRow>

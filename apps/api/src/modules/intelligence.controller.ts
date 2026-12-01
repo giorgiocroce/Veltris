@@ -44,7 +44,7 @@ export class IntelligenceController {
 
   /** Dashboard principale: i widget dipendono dai permessi del ruolo e dalle scelte dell'utente. */
   @Get('dashboard')
-  async dashboard() {
+  async dashboard(@Query('modules') modules?: string) {
     const c = ctx();
     const p = c.perms;
     const available = WIDGETS.filter((w) => !w.perm || p.has(w.perm));
@@ -71,7 +71,9 @@ export class IntelligenceController {
     }
     if (want('projects_margin')) data.projects_margin = (await this.analytics.byProject({}, ['aperta'])).map((x) => ({ id: x.id, code: x.code, name: x.name, revenues: x.revenues, costs: x.costs, marginPct: x.marginPct, progress: x.progress, costVariancePct: x.costVariancePct, forecast: x.forecast }));
     if (want('deadlines')) {
-      const allowedModules = ['operations', 'safety', 'people', 'core'].filter((m) => [...p].some((x) => x.startsWith(`${m}.`)));
+      // con `modules` (ufficio scelto) la dashboard mostra solo le scadenze di quei moduli
+      const only = modules ? modules.split(',') : null;
+      const allowedModules = ['operations', 'safety', 'people', 'core'].filter((m) => [...p].some((x) => x.startsWith(`${m}.`)) && (!only || only.includes(m)));
       const where: any = { companyId: c.companyId, status: 'open', module: { in: allowedModules }, dueDate: { lte: new Date(Date.now() + 30 * 86400000) } };
       if (!p.has('people.employee.view') && c.employeeId) where.link = { contains: c.employeeId };
       const [items, overdue] = await Promise.all([db().deadline.findMany({ where, orderBy: { dueDate: 'asc' }, take: 8 }), db().deadline.count({ where: { ...where, dueDate: { lt: new Date(iso(today)) } } })]);

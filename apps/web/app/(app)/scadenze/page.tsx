@@ -5,6 +5,7 @@ import { useSearchParams } from 'next/navigation';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { FileSpreadsheet, RefreshCw, X } from 'lucide-react';
 import { fmtDate } from '@veltris/shared';
+import { useArea } from '@/lib/area';
 import { api, qs } from '@/lib/api';
 import { DEADLINE_TYPES, MODULE_LABELS } from '@/lib/labels';
 import { daysLabel } from '@/lib/format';
@@ -31,7 +32,10 @@ function Inner() {
     onSuccess: () => { toast.ok('Scadenza archiviata'); setDismiss(null); qc.invalidateQueries({ queryKey: ['deadlines'] }); },
     onError: (e) => { toast.error(e); setDismiss(null); },
   });
-  const items = q.data ?? [];
+  // nello scadenzario compaiono solo le scadenze dell'ufficio in cui si lavora
+  const { area } = useArea();
+  const mods = area ? area.deadlineModules : ['operations', 'safety', 'people', 'core'];
+  const items = (q.data ?? []).filter((d) => mods.includes(d.module));
   const overdue = items.filter((d) => d.daysLeft < 0).length;
   const week = items.filter((d) => d.daysLeft >= 0 && d.daysLeft <= 7).length;
   const types = useMemo(() => [...new Set(items.map((d) => d.type))], [items]);
@@ -68,7 +72,7 @@ function Inner() {
           </Select>
           <Select value={module} onChange={(e) => setModule(e.target.value)} className="w-44">
             <option value="">Tutti i moduli</option>
-            {['operations', 'safety', 'people', 'core'].map((m) => <option key={m} value={m}>{MODULE_LABELS[m]}</option>)}
+            {mods.map((m) => <option key={m} value={m}>{MODULE_LABELS[m]}</option>)}
           </Select>
           <Select value={type} onChange={(e) => setType(e.target.value)} className="w-52">
             <option value="">Tutti i tipi</option>
