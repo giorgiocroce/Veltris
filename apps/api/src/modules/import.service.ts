@@ -32,6 +32,8 @@ const FIELDS: Record<Target, TargetField[]> = {
     { key: 'categoryCode', label: 'Codice categoria di costo', aliases: ['categoria', 'codice categoria', 'categoria costo', 'voce di costo'] },
     { key: 'supplier', label: 'Fornitore (P.IVA, codice o ragione sociale)', aliases: ['fornitore', 'ragione sociale', 'partita iva fornitore', 'p.iva', 'piva', 'supplier'] },
     { key: 'costCenterCode', label: 'Codice centro di costo', aliases: ['centro di costo', 'cdc', 'centro costo'] },
+    { key: 'dueDate', label: 'Scadenza pagamento', aliases: ['scadenza', 'data scadenza', 'scadenza pagamento'], help: 'Alimenta i flussi di cassa' },
+    { key: 'settledAt', label: 'Data pagamento', aliases: ['data pagamento', 'pagato il', 'pagamento'] },
   ],
   revenues: [
     ...COMMON,
@@ -39,6 +41,8 @@ const FIELDS: Record<Target, TargetField[]> = {
     { key: 'customer', label: 'Cliente (P.IVA, codice o ragione sociale)', aliases: ['cliente', 'ragione sociale', 'partita iva cliente', 'p.iva', 'piva', 'customer'] },
     { key: 'kind', label: 'Tipo (fattura, sal, variante, altro)', aliases: ['tipo', 'tipologia'] },
     { key: 'invoiced', label: 'Fatturato (sì/no)', aliases: ['fatturato', 'emessa'] },
+    { key: 'dueDate', label: 'Scadenza incasso', aliases: ['scadenza', 'data scadenza', 'scadenza incasso'], help: 'Alimenta i flussi di cassa' },
+    { key: 'settledAt', label: 'Data incasso', aliases: ['data incasso', 'incassato il', 'incasso'] },
   ],
 };
 
@@ -241,6 +245,12 @@ export class ImportService {
       const description = str('description');
       if (!description) msgs.push('Descrizione mancante');
       const out: Record<string, unknown> = { line, date, amount, description: description.slice(0, 255), documentNumber: str('documentNumber') || null };
+      for (const k of ['dueDate', 'settledAt'] as const) {
+        if (!str(k)) continue;
+        const d = parseDate(get(k));
+        if (!d) msgs.push(`${k === 'dueDate' ? 'Scadenza' : target === 'costs' ? 'Data pagamento' : 'Data incasso'} non valida: "${str(k)}"`);
+        else out[k] = d;
+      }
       const pc = str('projectCode');
       if (pc) {
         const p = byCode(projects, pc);
@@ -315,7 +325,9 @@ export class ImportService {
     const data = toInsert.map((r) => ({
       tenantId: c.tenantId, companyId: c.companyId, date: new Date(`${r.date}T00:00:00Z`), amount: new Prisma.Decimal(String(r.amount)), description: r.description as string,
       documentNumber: (r.documentNumber as string) ?? null, origin: 'import', projectId: (r.projectId as string) ?? null, subprojectId: (r.subprojectId as string) ?? null,
-      categoryId: (r.categoryId as string) ?? null, importJobId: id, rowHash: r.rowHash as string, createdById: c.user.id, updatedById: c.user.id,
+      categoryId: (r.categoryId as string) ?? null, importJobId: id,
+      dueDate: r.dueDate ? new Date(`${r.dueDate}T00:00:00Z`) : null,
+      ...(job.target === 'costs' ? { paidAt: r.settledAt ? new Date(`${r.settledAt}T00:00:00Z`) : null } : { collectedAt: r.settledAt ? new Date(`${r.settledAt}T00:00:00Z`) : null }), rowHash: r.rowHash as string, createdById: c.user.id, updatedById: c.user.id,
       ...(job.target === 'costs' ? { supplierId: (r.supplierId as string) ?? null, costCenterId: (r.costCenterId as string) ?? null } : { customerId: (r.customerId as string) ?? null, kind: (r.kind as string) ?? 'fattura', invoiced: (r.invoiced as boolean) ?? true }),
     }));
     for (let i = 0; i < data.length; i += 1000) {
