@@ -184,6 +184,66 @@ export class AnalyticsService {
     return { revenues, costs, margin: fromCents(toCents(revenues) - toCents(costs)), marginPct: marginPct(revenues, costs) };
   }
 
+  /**
+   * Flussi di cassa: incassi e pagamenti effettivi degli ultimi mesi e attesi nei prossimi, dalle scadenze dei
+   * documenti; crediti e debiti scaduti. Non è un saldo di banca (manca il saldo iniziale): è il flusso netto.
+   */
+  async cashflow(projectId?: string, ahead = 6, back = 6) {
+    const cw = await this.costWhere({ projectId });
+    const rw = await this.revenueWhere({ projectId });
+    const today = new Date(new Date().toISOString().slice(0, 10));
+    const monthKey = (d: Date) => d.toISOString().slice(0, 7);
+    const shift = (k: number) => {
+      const d = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth() + k, 1));
+      return monthKey(d);
+    };
+    const firstPast = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth() - back, 1));
+    const [openCosts, openRevs, paid, collected] = await Promise.all([
+      db().cost.findMany({ where: { AND: [cw, { dueDate: { not: null }, paidAt: null }] }, select: { id: true, description: true, amount: true, dueDate: true, documentNumber: true, supplier: { select: { name: true } }, project: { select: { id: true, code: true } } }, orderBy: { dueDate: 'asc' } }),
+      db().revenue.findMany({ where: { AND: [rw, { dueDate: { not: null }, collectedAt: null }] }, select: { id: true, description: true, amount: true, dueDate: true, documentNumber: true, customer: { select: { name: true } }, project: { select: { id: true, code: true } } }, orderBy: { dueDate: 'asc' } }),
+      db().cost.findMany({ where: { AND: [cw, { paidAt: { gte: firstPast } }] }, select: { amount: true, paidAt: true } }),
+      db().revenue.findMany({ where: { AND: [rw, { collectedAt: { gte: firstPast } }] }, select: { amount: true, collectedAt: true } }),
+    ]);
+    const months = new Map<string, { month: string; inflow: number; outflow: number; forecast: boolean }>();
+    for (let k = -back; k < ahead; k++) months.set(shift(k), { month: shift(k), inflow: 0, outflow: 0, forecast: k >= 0 });
+    const add = (key: string, field: 'inflow' | 'outflow', v: unknown) => {
+      const m = months.get(key);
+      if (m) m[field] = fromCents(toCents(m[field]) + toCents(n(v)));
+    };
+    const thisMonth = shift(0);
+    // consuntivo: pagato/incassato nei mesi passati e nel mese in corso fino a oggi
+    for (const c of paid) add(monthKey(c.paidAt!), 'outflow', c.amount);
+    for (const r of collected) add(monthKey(r.collectedAt!), 'inflow', r.amount);
+    // previsione: scadenze aperte; quelle già scadute si considerano nel mese in corso
+    for (const c of openCosts) add(c.dueDate! < today ? thisMonth : monthKey(c.dueDate!), 'outflow', c.amount);
+    for (const r of openRevs) add(r.dueDate! < today ? thisMonth : monthKey(r.dueDate!), 'inflow', r.amount);
+    let cum = 0;
+    const series = [...months.values()].map((m) => {
+      const net = fromCents(toCents(m.inflow) - toCents(m.outflow));
+      cum = fromCents(toCents(cum) + toCents(net));
+      return { ...m, net, cumulative: cum };
+    });
+    const sum = (rows: { amount: Prisma.Decimal }[]) => sumAmounts(rows.map((r) => r.amount.toString()));
+    const in30 = new Date(today.getTime() + 30 * 86400000);
+    const overdueR = openRevs.filter((r) => r.dueDate! < today);
+    const overdueP = openCosts.filter((c) => c.dueDate! < today);
+    const days = (d: Date) => Math.round((today.getTime() - d.getTime()) / 86400000);
+    const item = (x: any, party: string | null) => ({ id: x.id, description: x.description, documentNumber: x.documentNumber, party, project: x.project, amount: n(x.amount), dueDate: x.dueDate, daysOverdue: days(x.dueDate) });
+    return {
+      totals: {
+        receivablesOpen: sum(openRevs),
+        receivablesOverdue: sum(overdueR),
+        payablesOpen: sum(openCosts),
+        payablesOverdue: sum(overdueP),
+        inflowNext30: sum(openRevs.filter((r) => r.dueDate! >= today && r.dueDate! <= in30)),
+        outflowNext30: sum(openCosts.filter((c) => c.dueDate! >= today && c.dueDate! <= in30)),
+      },
+      months: series,
+      overdueReceivables: overdueR.map((r) => item(r, r.customer?.name ?? null)),
+      overduePayables: overdueP.map((c) => item(c, c.supplier?.name ?? null)),
+    };
+  }
+
   /** Redditività per commessa: consuntivo vs budget, produzione, da fatturare, avanzamento. */
   async byProject(f: EconFilters, statuses?: string[]) {
     const scope = await this.projectScope();

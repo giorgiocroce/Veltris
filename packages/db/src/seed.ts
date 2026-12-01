@@ -491,6 +491,13 @@ async function main() {
   await prisma.user.update({ where: { id: other.admin.id }, data: { mustChangePassword: false } });
   await prisma.project.create({ data: { tenantId: other.tenant.id, companyId: other.company.id, code: 'X-001', name: 'Commessa riservata di un altro cliente', status: 'aperta', contractAmount: money(999999) } });
 
+  // Termini di pagamento e incasso: fornitori a 60 giorni, costi interni a 30, fatture attive a 90.
+  // Una parte delle scadenze passate resta aperta per mostrare crediti e debiti scaduti.
+  await prisma.$executeRawUnsafe(`UPDATE "costs" SET "dueDate" = "date" + CASE WHEN "supplierId" IS NULL THEN 30 ELSE 60 END WHERE "tenantId" = $1::uuid`, T);
+  await prisma.$executeRawUnsafe(`UPDATE "costs" SET "paidAt" = "dueDate" WHERE "tenantId" = $1::uuid AND "dueDate" < current_date AND NOT ("supplierId" IS NOT NULL AND abs(hashtext("id"::text)) % 6 = 0 AND "dueDate" > current_date - 50)`, T);
+  await prisma.$executeRawUnsafe(`UPDATE "revenues" SET "dueDate" = "date" + 90 WHERE "tenantId" = $1::uuid AND "invoiced"`, T);
+  await prisma.$executeRawUnsafe(`UPDATE "revenues" SET "collectedAt" = "dueDate" + (abs(hashtext("id"::text)) % 10) WHERE "tenantId" = $1::uuid AND "dueDate" + (abs(hashtext("id"::text)) % 10) <= current_date AND NOT (abs(hashtext("id"::text)) % 3 = 0 AND "dueDate" > current_date - 120)`, T);
+
   // Scadenze
   const r1 = await syncDeadlines(prisma, T);
   const r2 = await syncDeadlines(prisma, other.tenant.id);

@@ -68,6 +68,7 @@ export const NAV: NavGroup[] = [
       { href: '/finance', label: 'Analisi economica', perm: 'finance.analysis.view' },
       { href: '/finance/costi', label: 'Costi', perm: view('costs') },
       { href: '/finance/ricavi', label: 'Ricavi', perm: view('revenues') },
+      { href: '/finance/flussi', label: 'Flussi di cassa', perm: 'finance.analysis.view' },
       { href: '/finance/budget', label: 'Budget', perm: view('budgets') },
       { href: '/finance/import', label: 'Importa da Excel', perm: 'finance.import.create' },
       { href: '/finance/categorie-costo', label: 'Categorie di costo', perm: view('costCategories') },

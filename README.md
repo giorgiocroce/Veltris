@@ -67,7 +67,7 @@ Il gruppo dimostrativo "Gruppo Demo Costruzioni" ha due aziende (Demo Costruzion
 
 **Operations**: commesse con scheda completa (economia, budget e consuntivo per categoria, avanzamento, cantieri, SAL, documenti), sottocommesse, cantieri, attività, pianificazione (Gantt), SAL con approvazione, problematiche, fornitori di commessa.
 
-**Finance**: costi e ricavi, categorie, budget per versioni con approvazione, analisi economica con filtri (periodo, commessa, cliente, fornitore, categoria, centro di costo), report PDF/Excel, importazione guidata da Excel/CSV con mappatura colonne, verifica errori, rilevamento duplicati e annullamento.
+**Finance**: costi e ricavi, categorie, previsione a finire per commessa (costo a finire e margine previsto), flussi di cassa (crediti e debiti scaduti, incassi e pagamenti attesi dalle scadenze), budget per versioni con approvazione, analisi economica con filtri (periodo, commessa, cliente, fornitore, categoria, centro di costo), report PDF/Excel, importazione guidata da Excel/CSV con mappatura colonne, verifica errori, rilevamento duplicati e annullamento.
 
 **Safety**: cruscotto (indici di frequenza e gravità, scadenze, conformità del personale nei cantieri), documenti di sicurezza, formazione con scadenze calcolate, idoneità sanitarie (solo giudizio, nessun dato clinico), DPI, non conformità e incidenti.
 

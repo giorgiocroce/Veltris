@@ -34,6 +34,13 @@ export class FinanceController {
     return { filters: f, totals, monthly, projects, categories };
   }
 
+  /** Flussi di cassa: consuntivo degli ultimi 6 mesi, previsione dei prossimi 6, crediti e debiti scaduti. */
+  @Get('cashflow')
+  @Perm('finance.analysis.view')
+  async cashflow(@Query('projectId') projectId?: string) {
+    return this.analytics.cashflow(projectId || undefined);
+  }
+
   @Get('budget-compare/:projectId')
   @AnyPerm('finance.budget.view', 'finance.analysis.view')
   async budgetCompare(@Param('projectId') projectId: string) {

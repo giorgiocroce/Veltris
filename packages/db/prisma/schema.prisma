@@ -803,6 +803,8 @@ model Cost {
   amount         Decimal       @db.Decimal(18, 2)
   description    String
   documentNumber String?
+  dueDate        DateTime?     @db.Date // scadenza di pagamento
+  paidAt         DateTime?     @db.Date // data di pagamento
   origin         String        @default("manuale") // manuale | import | timesheet
   projectId      String?       @db.Uuid
   project        Project?      @relation(fields: [projectId], references: [id], onDelete: Restrict)
@@ -829,6 +831,7 @@ model Cost {
   @@index([tenantId, companyId, date])
   @@index([projectId])
   @@index([companyId, rowHash])
+  @@index([companyId, dueDate])
   @@map("costs")
 }
 
@@ -841,6 +844,8 @@ model Revenue {
   amount         Decimal          @db.Decimal(18, 2)
   description    String
   documentNumber String?
+  dueDate        DateTime?        @db.Date // scadenza di incasso
+  collectedAt    DateTime?        @db.Date // data di incasso
   kind           String           @default("fattura") // fattura | sal | variante | altro
   invoiced       Boolean          @default(true)
   origin         String           @default("manuale")
@@ -867,6 +872,7 @@ model Revenue {
   @@index([tenantId, companyId, date])
   @@index([projectId])
   @@index([companyId, rowHash])
+  @@index([companyId, dueDate])
   @@map("revenues")
 }
 
