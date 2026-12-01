@@ -1,0 +1,1243 @@
+// VELTRIS — schema del database
+// Convenzioni (vedi docs/adr/0003-multi-tenant.md):
+// - id UUID v7, tenantId su ogni tabella di dati cliente, companyId dove il dato appartiene a una società
+// - createdAt/updatedAt/createdById/updatedById ovunque, deletedAt per la cancellazione logica
+// - version per il controllo di concorrenza ottimistica
+// - importi Decimal(18,2), mai float
+// - le policy di Row-Level Security sono nella migrazione 0002_rls
+
+generator client {
+  provider = "prisma-client-js"
+  binaryTargets = ["native", "linux-musl-openssl-3.0.x", "debian-openssl-3.0.x"]
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ───────────────────────────── CORE ─────────────────────────────
+
+model Tenant {
+  id        String   @id @default(uuid(7)) @db.Uuid
+  name      String
+  plan      String   @default("standard")
+  status    String   @default("active")
+  settings  Json     @default("{}")
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  companies Company[]
+  users     User[]
+  roles     Role[]
+
+  @@map("tenants")
+}
+
+model Company {
+  id          String    @id @default(uuid(7)) @db.Uuid
+  tenantId    String    @db.Uuid
+  tenant      Tenant    @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  name        String
+  vatNumber   String?
+  taxCode     String?
+  address     String?
+  city        String?
+  province    String?
+  zip         String?
+  email       String?
+  phone       String?
+  currency    String    @default("EUR")
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  createdById String?   @db.Uuid
+  updatedById String?   @db.Uuid
+  deletedAt   DateTime?
+  version     Int       @default(1)
+
+  memberships       Membership[]
+  departments       Department[]
+  costCenters       CostCenter[]
+  documents         Document[]
+  deadlines         Deadline[]
+  importJobs        ImportJob[]
+  customers         Customer[]
+  suppliers         Supplier[]
+  projects          Project[]
+  costCategories    CostCategory[]
+  revenueCategories RevenueCategory[]
+  costs             Cost[]
+  revenues          Revenue[]
+  employees         Employee[]
+  jobRoles          JobRole[]
+  safetyDocuments   SafetyDocument[]
+  ppeItems          PpeItem[]
+  trainingCourses   TrainingCourse[]
+  safetyRecords     SafetyRecord[]
+
+  @@index([tenantId])
+  @@map("companies")
+}
+
+model User {
+  id            String    @id @default(uuid(7)) @db.Uuid
+  tenantId      String?   @db.Uuid // null solo per il Super Admin di piattaforma
+  tenant        Tenant?   @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  email         String    @unique
+  firstName     String
+  lastName      String
+  passwordHash  String
+  isSuperAdmin  Boolean   @default(false)
+  status        String    @default("active") // active | disabled
+  mfaSecret     String?
+  mfaEnabled    Boolean   @default(false)
+  mustChangePassword Boolean @default(false)
+  locale        String    @default("it")
+  lastLoginAt   DateTime?
+  failedLogins  Int       @default(0)
+  lockedUntil   DateTime?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+  deletedAt     DateTime?
+  version       Int       @default(1)
+
+  sessions         Session[]
+  memberships      Membership[]
+  notifications    Notification[]
+  dashboardLayouts DashboardLayout[]
+  employee         Employee?
+
+  @@index([tenantId])
+  @@map("users")
+}
+
+model Session {
+  id         String   @id @default(uuid(7)) @db.Uuid
+  userId     String   @db.Uuid
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tokenHash  String   @unique
+  mfaPassed  Boolean  @default(false)
+  ip         String?
+  userAgent  String?
+  expiresAt  DateTime
+  lastSeenAt DateTime @default(now())
+  createdAt  DateTime @default(now())
+
+  @@index([userId])
+  @@map("sessions")
+}
+
+model Permission {
+  code        String @id // modulo.risorsa.azione
+  module      String
+  resource    String
+  action      String
+  description String
+
+  roles RolePermission[]
+
+  @@map("permissions")
+}
+
+model Role {
+  id          String   @id @default(uuid(7)) @db.Uuid
+  tenantId    String   @db.Uuid
+  tenant      Tenant   @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  key         String // chiave stabile: company_admin, controller, ...
+  name        String
+  description String?
+  isSystem    Boolean  @default(false)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  version     Int      @default(1)
+
+  permissions RolePermission[]
+  memberships Membership[]
+
+  @@unique([tenantId, key])
+  @@map("roles")
+}
+
+model RolePermission {
+  roleId         String     @db.Uuid
+  role           Role       @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  permissionCode String
+  permission     Permission @relation(fields: [permissionCode], references: [code], onDelete: Cascade)
+  tenantId       String     @db.Uuid
+
+  @@id([roleId, permissionCode])
+  @@map("role_permissions")
+}
+
+model Membership {
+  id        String   @id @default(uuid(7)) @db.Uuid
+  tenantId  String   @db.Uuid
+  userId    String   @db.Uuid
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  companyId String   @db.Uuid
+  company   Company  @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  roleId    String   @db.Uuid
+  role      Role     @relation(fields: [roleId], references: [id], onDelete: Restrict)
+  dataScope String   @default("all") // all | assigned
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([userId, companyId])
+  @@index([tenantId])
+  @@map("memberships")
+}
+
+model Department {
+  id          String     @id @default(uuid(7)) @db.Uuid
+  tenantId    String     @db.Uuid
+  companyId   String     @db.Uuid
+  company     Company    @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  code        String
+  name        String
+  managerId   String?    @db.Uuid
+  manager     Employee?  @relation("DepartmentManager", fields: [managerId], references: [id], onDelete: SetNull)
+  createdAt   DateTime   @default(now())
+  updatedAt   DateTime   @updatedAt
+  createdById String?    @db.Uuid
+  updatedById String?    @db.Uuid
+  deletedAt   DateTime?
+  version     Int        @default(1)
+
+  employees Employee[] @relation("EmployeeDepartment")
+
+  @@unique([companyId, code])
+  @@index([tenantId])
+  @@map("departments")
+}
+
+model CostCenter {
+  id          String       @id @default(uuid(7)) @db.Uuid
+  tenantId    String       @db.Uuid
+  companyId   String       @db.Uuid
+  company     Company      @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  code        String
+  name        String
+  parentId    String?      @db.Uuid
+  parent      CostCenter?  @relation("CostCenterTree", fields: [parentId], references: [id], onDelete: Restrict)
+  children    CostCenter[] @relation("CostCenterTree")
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
+  createdById String?      @db.Uuid
+  updatedById String?      @db.Uuid
+  deletedAt   DateTime?
+  version     Int          @default(1)
+
+  projects Project[]
+  costs    Cost[]
+
+  @@unique([companyId, code])
+  @@index([tenantId])
+  @@map("cost_centers")
+}
+
+model AuditLog {
+  id         String   @id @default(uuid(7)) @db.Uuid
+  tenantId   String?  @db.Uuid
+  companyId  String?  @db.Uuid
+  userId     String?  @db.Uuid
+  userEmail  String?
+  action     String // create | update | delete | restore | login | logout | export | import | approve | ...
+  entityType String?
+  entityId   String?
+  before     Json?
+  after      Json?
+  ip         String?
+  createdAt  DateTime @default(now())
+
+  @@index([tenantId, createdAt])
+  @@index([entityType, entityId])
+  @@map("audit_logs")
+}
+
+model Notification {
+  id         String    @id @default(uuid(7)) @db.Uuid
+  tenantId   String    @db.Uuid
+  companyId  String?   @db.Uuid
+  userId     String    @db.Uuid
+  user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  type       String
+  title      String
+  body       String?
+  link       String?
+  entityType String?
+  entityId   String?
+  dedupKey   String?
+  readAt     DateTime?
+  createdAt  DateTime  @default(now())
+
+  @@unique([userId, dedupKey])
+  @@index([tenantId, userId, readAt])
+  @@map("notifications")
+}
+
+model Document {
+  id          String    @id @default(uuid(7)) @db.Uuid
+  tenantId    String    @db.Uuid
+  companyId   String    @db.Uuid
+  company     Company   @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  name        String
+  category    String    @default("generale")
+  description String?
+  storageKey  String
+  mimeType    String
+  size        Int
+  sha256      String
+  versionNo   Int       @default(1)
+  expiresAt   DateTime? @db.Date
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  createdById String?   @db.Uuid
+  updatedById String?   @db.Uuid
+  deletedAt   DateTime?
+  version     Int       @default(1)
+
+  links           DocumentLink[]
+  versions        DocumentVersion[]
+
+  @@index([tenantId, companyId])
+  @@map("documents")
+}
+
+model DocumentVersion {
+  id          String   @id @default(uuid(7)) @db.Uuid
+  tenantId    String   @db.Uuid
+  documentId  String   @db.Uuid
+  document    Document @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  versionNo   Int
+  storageKey  String
+  mimeType    String
+  size        Int
+  sha256      String
+  createdAt   DateTime @default(now())
+  createdById String?  @db.Uuid
+
+  @@unique([documentId, versionNo])
+  @@map("document_versions")
+}
+
+model DocumentLink {
+  id         String   @id @default(uuid(7)) @db.Uuid
+  tenantId   String   @db.Uuid
+  documentId String   @db.Uuid
+  document   Document @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  entityType String
+  entityId   String   @db.Uuid
+  createdAt  DateTime @default(now())
+
+  @@unique([documentId, entityType, entityId])
+  @@index([entityType, entityId])
+  @@map("document_links")
+}
+
+model Deadline {
+  id          String    @id @default(uuid(7)) @db.Uuid
+  tenantId    String    @db.Uuid
+  companyId   String    @db.Uuid
+  company     Company   @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  module      String
+  type        String
+  title       String
+  dueDate     DateTime  @db.Date
+  status      String    @default("open") // open | done | dismissed
+  sourceType  String
+  sourceId    String    @db.Uuid
+  link        String?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  @@unique([sourceType, sourceId, type])
+  @@index([tenantId, companyId, dueDate])
+  @@map("deadlines")
+}
+
+model ImportJob {
+  id          String    @id @default(uuid(7)) @db.Uuid
+  tenantId    String    @db.Uuid
+  companyId   String    @db.Uuid
+  company     Company   @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  target      String // costs | revenues
+  fileName    String
+  status      String    @default("uploaded") // uploaded | validated | imported | failed | reverted
+  headers     Json      @default("[]")
+  mapping     Json      @default("{}")
+  rows        Json      @default("[]")
+  errors      Json      @default("[]")
+  totalRows   Int       @default(0)
+  validRows   Int       @default(0)
+  importedRows Int      @default(0)
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  createdById String?   @db.Uuid
+
+  costs    Cost[]
+  revenues Revenue[]
+
+  @@index([tenantId, companyId])
+  @@map("import_jobs")
+}
+
+model DashboardLayout {
+  id        String   @id @default(uuid(7)) @db.Uuid
+  tenantId  String   @db.Uuid
+  userId    String   @db.Uuid
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  widgets   Json
+  updatedAt DateTime @updatedAt
+
+  @@unique([userId])
+  @@map("dashboard_layouts")
+}
+
+model OutboxEvent {
+  id          String    @id @default(uuid(7)) @db.Uuid
+  tenantId    String    @db.Uuid
+  companyId   String?   @db.Uuid
+  type        String
+  payload     Json
+  processedAt DateTime?
+  attempts    Int       @default(0)
+  createdAt   DateTime  @default(now())
+
+  @@index([processedAt, createdAt])
+  @@map("outbox_events")
+}
+
+// ──────────────────────── ANAGRAFICHE CONDIVISE ────────────────────────
+
+model Customer {
+  id          String    @id @default(uuid(7)) @db.Uuid
+  tenantId    String    @db.Uuid
+  companyId   String    @db.Uuid
+  company     Company   @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  code        String
+  name        String
+  kind        String    @default("privato") // privato | pubblico
+  vatNumber   String?
+  taxCode     String?
+  email       String?
+  pec         String?
+  phone       String?
+  address     String?
+  notes       String?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  createdById String?   @db.Uuid
+  updatedById String?   @db.Uuid
+  deletedAt   DateTime?
+  version     Int       @default(1)
+
+  projects Project[]
+  revenues Revenue[]
+
+  @@unique([companyId, code])
+  @@index([tenantId])
+  @@map("customers")
+}
+
+model Supplier {
+  id            String    @id @default(uuid(7)) @db.Uuid
+  tenantId      String    @db.Uuid
+  companyId     String    @db.Uuid
+  company       Company   @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  code          String
+  name          String
+  category      String    @default("fornitore") // fornitore | subappaltatore | noleggiatore | professionista
+  vatNumber     String?
+  taxCode       String?
+  email         String?
+  pec           String?
+  phone         String?
+  address       String?
+  durcExpiry    DateTime? @db.Date
+  creditLicense String? // patente a crediti
+  creditLicenseExpiry DateTime? @db.Date
+  notes         String?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+  createdById   String?   @db.Uuid
+  updatedById   String?   @db.Uuid
+  deletedAt     DateTime?
+  version       Int       @default(1)
+
+  projectLinks    ProjectSupplier[]
+  costs           Cost[]
+  safetyDocuments SafetyDocument[]
+
+  @@unique([companyId, code])
+  @@index([tenantId])
+  @@map("suppliers")
+}
+
+// ───────────────────────────── OPERATIONS ─────────────────────────────
+
+model Project {
+  id             String      @id @default(uuid(7)) @db.Uuid
+  tenantId       String      @db.Uuid
+  companyId      String      @db.Uuid
+  company        Company     @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  code           String
+  name           String
+  description    String?
+  customerId     String?     @db.Uuid
+  customer       Customer?   @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  managerId      String?     @db.Uuid
+  manager        Employee?   @relation("ProjectManager", fields: [managerId], references: [id], onDelete: SetNull)
+  costCenterId   String?     @db.Uuid
+  costCenter     CostCenter? @relation(fields: [costCenterId], references: [id], onDelete: SetNull)
+  status         String      @default("offerta") // offerta | aperta | sospesa | chiusa
+  startDate      DateTime?   @db.Date
+  endDate        DateTime?   @db.Date
+  contractAmount Decimal?    @db.Decimal(18, 2)
+  cig            String?
+  cup            String?
+  createdAt      DateTime    @default(now())
+  updatedAt      DateTime    @updatedAt
+  createdById    String?     @db.Uuid
+  updatedById    String?     @db.Uuid
+  deletedAt      DateTime?
+  version        Int         @default(1)
+
+  subprojects       Subproject[]
+  sites             ConstructionSite[]
+  suppliers         ProjectSupplier[]
+  tasks             Task[]
+  workProgress      WorkProgress[]
+  issues            Issue[]
+  budgets           Budget[]
+  costs             Cost[]
+  revenues          Revenue[]
+  timesheetEntries  TimesheetEntry[]
+  safetyRecords     SafetyRecord[]
+
+  @@unique([companyId, code])
+  @@index([tenantId, companyId, status])
+  @@map("projects")
+}
+
+model Subproject {
+  id          String       @id @default(uuid(7)) @db.Uuid
+  tenantId    String       @db.Uuid
+  projectId   String       @db.Uuid
+  project     Project      @relation(fields: [projectId], references: [id], onDelete: Restrict)
+  companyId   String       @db.Uuid
+  code        String
+  name        String
+  sortOrder   Int          @default(0)
+  parentId    String?      @db.Uuid
+  parent      Subproject?  @relation("SubprojectTree", fields: [parentId], references: [id], onDelete: Restrict)
+  children    Subproject[] @relation("SubprojectTree")
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
+  createdById String?      @db.Uuid
+  updatedById String?      @db.Uuid
+  deletedAt   DateTime?
+  version     Int          @default(1)
+
+  tasks            Task[]
+  workProgress     WorkProgress[]
+  budgetLines      BudgetLine[]
+  costs            Cost[]
+  revenues         Revenue[]
+  timesheetEntries TimesheetEntry[]
+
+  @@unique([projectId, code])
+  @@index([tenantId])
+  @@map("subprojects")
+}
+
+model ConstructionSite {
+  id          String    @id @default(uuid(7)) @db.Uuid
+  tenantId    String    @db.Uuid
+  companyId   String    @db.Uuid
+  projectId   String    @db.Uuid
+  project     Project   @relation(fields: [projectId], references: [id], onDelete: Restrict)
+  code        String
+  name        String
+  address     String?
+  city        String?
+  status      String    @default("da_aprire") // da_aprire | attivo | sospeso | chiuso
+  openDate    DateTime? @db.Date
+  closeDate   DateTime? @db.Date
+  managerId   String?   @db.Uuid
+  manager     Employee? @relation("SiteManager", fields: [managerId], references: [id], onDelete: SetNull)
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  createdById String?   @db.Uuid
+  updatedById String?   @db.Uuid
+  deletedAt   DateTime?
+  version     Int       @default(1)
+
+  issues          Issue[]
+  assignments     SiteAssignment[]
+  safetyDocuments SafetyDocument[]
+  safetyRecords   SafetyRecord[]
+
+  @@unique([companyId, code])
+  @@index([tenantId, projectId])
+  @@map("construction_sites")
+}
+
+model ProjectSupplier {
+  id            String    @id @default(uuid(7)) @db.Uuid
+  tenantId      String    @db.Uuid
+  companyId     String    @db.Uuid
+  projectId     String    @db.Uuid
+  project       Project   @relation(fields: [projectId], references: [id], onDelete: Restrict)
+  supplierId    String    @db.Uuid
+  supplier      Supplier  @relation(fields: [supplierId], references: [id], onDelete: Restrict)
+  role          String    @default("fornitura") // subappalto | fornitura | nolo | prestazione
+  amount        Decimal?  @db.Decimal(18, 2)
+  notes         String?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+  createdById   String?   @db.Uuid
+  updatedById   String?   @db.Uuid
+  deletedAt     DateTime?
+  version       Int       @default(1)
+
+  @@index([tenantId, projectId])
+  @@map("project_suppliers")
+}
+
+model Task {
+  id           String      @id @default(uuid(7)) @db.Uuid
+  tenantId     String      @db.Uuid
+  companyId    String      @db.Uuid
+  projectId    String      @db.Uuid
+  project      Project     @relation(fields: [projectId], references: [id], onDelete: Restrict)
+  subprojectId String?     @db.Uuid
+  subproject   Subproject? @relation(fields: [subprojectId], references: [id], onDelete: Restrict)
+  title        String
+  description  String?
+  assigneeId   String?     @db.Uuid
+  assignee     Employee?   @relation("TaskAssignee", fields: [assigneeId], references: [id], onDelete: SetNull)
+  startDate    DateTime?   @db.Date
+  endDate      DateTime?   @db.Date
+  progress     Int         @default(0)
+  status       String      @default("da_fare") // da_fare | in_corso | completata | bloccata
+  createdAt    DateTime    @default(now())
+  updatedAt    DateTime    @updatedAt
+  createdById  String?     @db.Uuid
+  updatedById  String?     @db.Uuid
+  deletedAt    DateTime?
+  version      Int         @default(1)
+
+  @@index([tenantId, projectId])
+  @@map("tasks")
+}
+
+model WorkProgress {
+  id           String      @id @default(uuid(7)) @db.Uuid
+  tenantId     String      @db.Uuid
+  companyId    String      @db.Uuid
+  projectId    String      @db.Uuid
+  project      Project     @relation(fields: [projectId], references: [id], onDelete: Restrict)
+  subprojectId String?     @db.Uuid
+  subproject   Subproject? @relation(fields: [subprojectId], references: [id], onDelete: Restrict)
+  number       Int
+  date         DateTime    @db.Date
+  periodFrom   DateTime?   @db.Date
+  periodTo     DateTime?   @db.Date
+  percent      Decimal     @db.Decimal(5, 2)
+  amount       Decimal     @db.Decimal(18, 2) // produzione maturata nel SAL
+  status       String      @default("bozza") // bozza | approvato
+  approvedAt   DateTime?
+  approvedById String?     @db.Uuid
+  notes        String?
+  createdAt    DateTime    @default(now())
+  updatedAt    DateTime    @updatedAt
+  createdById  String?     @db.Uuid
+  updatedById  String?     @db.Uuid
+  deletedAt    DateTime?
+  version      Int         @default(1)
+
+  revenues Revenue[]
+
+  @@unique([projectId, number])
+  @@index([tenantId])
+  @@map("work_progress")
+}
+
+model Issue {
+  id           String            @id @default(uuid(7)) @db.Uuid
+  tenantId     String            @db.Uuid
+  companyId    String            @db.Uuid
+  projectId    String            @db.Uuid
+  project      Project           @relation(fields: [projectId], references: [id], onDelete: Restrict)
+  siteId       String?           @db.Uuid
+  site         ConstructionSite? @relation(fields: [siteId], references: [id], onDelete: Restrict)
+  title        String
+  description  String?
+  severity     String            @default("media") // bassa | media | alta | critica
+  status       String            @default("aperta") // aperta | in_lavorazione | risolta | chiusa
+  ownerId      String?           @db.Uuid
+  owner        Employee?         @relation("IssueOwner", fields: [ownerId], references: [id], onDelete: SetNull)
+  dueDate      DateTime?         @db.Date
+  resolvedAt   DateTime?
+  createdAt    DateTime          @default(now())
+  updatedAt    DateTime          @updatedAt
+  createdById  String?           @db.Uuid
+  updatedById  String?           @db.Uuid
+  deletedAt    DateTime?
+  version      Int               @default(1)
+
+  @@index([tenantId, projectId, status])
+  @@map("issues")
+}
+
+// ───────────────────────────── FINANCE ─────────────────────────────
+
+model CostCategory {
+  id          String         @id @default(uuid(7)) @db.Uuid
+  tenantId    String         @db.Uuid
+  companyId   String         @db.Uuid
+  company     Company        @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  code        String
+  name        String
+  kind        String         @default("materiali") // materiali | manodopera | noli | subappalti | servizi | generali
+  parentId    String?        @db.Uuid
+  parent      CostCategory?  @relation("CostCategoryTree", fields: [parentId], references: [id], onDelete: Restrict)
+  children    CostCategory[] @relation("CostCategoryTree")
+  createdAt   DateTime       @default(now())
+  updatedAt   DateTime       @updatedAt
+  createdById String?        @db.Uuid
+  updatedById String?        @db.Uuid
+  deletedAt   DateTime?
+  version     Int            @default(1)
+
+  costs       Cost[]
+  budgetLines BudgetLine[]
+
+  @@unique([companyId, code])
+  @@index([tenantId])
+  @@map("cost_categories")
+}
+
+model RevenueCategory {
+  id          String    @id @default(uuid(7)) @db.Uuid
+  tenantId    String    @db.Uuid
+  companyId   String    @db.Uuid
+  company     Company   @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  code        String
+  name        String
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  createdById String?   @db.Uuid
+  updatedById String?   @db.Uuid
+  deletedAt   DateTime?
+  version     Int       @default(1)
+
+  revenues    Revenue[]
+  budgetLines BudgetLine[]
+
+  @@unique([companyId, code])
+  @@index([tenantId])
+  @@map("revenue_categories")
+}
+
+model Budget {
+  id          String    @id @default(uuid(7)) @db.Uuid
+  tenantId    String    @db.Uuid
+  companyId   String    @db.Uuid
+  projectId   String    @db.Uuid
+  project     Project   @relation(fields: [projectId], references: [id], onDelete: Restrict)
+  versionNo   Int // 0 = budget iniziale, 1..n = revisioni
+  name        String
+  status      String    @default("bozza") // bozza | approvato | superato
+  approvedAt  DateTime?
+  approvedById String?  @db.Uuid
+  notes       String?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  createdById String?   @db.Uuid
+  updatedById String?   @db.Uuid
+  deletedAt   DateTime?
+  version     Int       @default(1)
+
+  lines BudgetLine[]
+
+  @@unique([projectId, versionNo])
+  @@index([tenantId])
+  @@map("budgets")
+}
+
+model BudgetLine {
+  id                String           @id @default(uuid(7)) @db.Uuid
+  tenantId          String           @db.Uuid
+  companyId         String           @db.Uuid
+  budgetId          String           @db.Uuid
+  budget            Budget           @relation(fields: [budgetId], references: [id], onDelete: Restrict)
+  type              String // costo | ricavo
+  subprojectId      String?          @db.Uuid
+  subproject        Subproject?      @relation(fields: [subprojectId], references: [id], onDelete: Restrict)
+  costCategoryId    String?          @db.Uuid
+  costCategory      CostCategory?    @relation(fields: [costCategoryId], references: [id], onDelete: Restrict)
+  revenueCategoryId String?          @db.Uuid
+  revenueCategory   RevenueCategory? @relation(fields: [revenueCategoryId], references: [id], onDelete: Restrict)
+  description       String?
+  quantity          Decimal?         @db.Decimal(18, 4)
+  unitPrice         Decimal?         @db.Decimal(18, 4)
+  amount            Decimal          @db.Decimal(18, 2)
+  createdAt         DateTime         @default(now())
+  updatedAt         DateTime         @updatedAt
+  createdById       String?          @db.Uuid
+  updatedById       String?          @db.Uuid
+  deletedAt         DateTime?
+  version           Int              @default(1)
+
+  @@index([tenantId, budgetId])
+  @@map("budget_lines")
+}
+
+model Cost {
+  id             String        @id @default(uuid(7)) @db.Uuid
+  tenantId       String        @db.Uuid
+  companyId      String        @db.Uuid
+  company        Company       @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  date           DateTime      @db.Date // data di competenza
+  amount         Decimal       @db.Decimal(18, 2)
+  description    String
+  documentNumber String?
+  origin         String        @default("manuale") // manuale | import | timesheet
+  projectId      String?       @db.Uuid
+  project        Project?      @relation(fields: [projectId], references: [id], onDelete: Restrict)
+  subprojectId   String?       @db.Uuid
+  subproject     Subproject?   @relation(fields: [subprojectId], references: [id], onDelete: Restrict)
+  categoryId     String?       @db.Uuid
+  category       CostCategory? @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  supplierId     String?       @db.Uuid
+  supplier       Supplier?     @relation(fields: [supplierId], references: [id], onDelete: Restrict)
+  costCenterId   String?       @db.Uuid
+  costCenter     CostCenter?   @relation(fields: [costCenterId], references: [id], onDelete: Restrict)
+  importJobId    String?       @db.Uuid
+  importJob      ImportJob?    @relation(fields: [importJobId], references: [id], onDelete: Restrict)
+  rowHash        String?
+  timesheetEntryId String?     @unique @db.Uuid
+  timesheetEntry TimesheetEntry? @relation(fields: [timesheetEntryId], references: [id], onDelete: Restrict)
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+  createdById    String?       @db.Uuid
+  updatedById    String?       @db.Uuid
+  deletedAt      DateTime?
+  version        Int           @default(1)
+
+  @@index([tenantId, companyId, date])
+  @@index([projectId])
+  @@index([companyId, rowHash])
+  @@map("costs")
+}
+
+model Revenue {
+  id             String           @id @default(uuid(7)) @db.Uuid
+  tenantId       String           @db.Uuid
+  companyId      String           @db.Uuid
+  company        Company          @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  date           DateTime         @db.Date
+  amount         Decimal          @db.Decimal(18, 2)
+  description    String
+  documentNumber String?
+  kind           String           @default("fattura") // fattura | sal | variante | altro
+  invoiced       Boolean          @default(true)
+  origin         String           @default("manuale")
+  projectId      String?          @db.Uuid
+  project        Project?         @relation(fields: [projectId], references: [id], onDelete: Restrict)
+  subprojectId   String?          @db.Uuid
+  subproject     Subproject?      @relation(fields: [subprojectId], references: [id], onDelete: Restrict)
+  categoryId     String?          @db.Uuid
+  category       RevenueCategory? @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  customerId     String?          @db.Uuid
+  customer       Customer?        @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  workProgressId String?          @db.Uuid
+  workProgress   WorkProgress?    @relation(fields: [workProgressId], references: [id], onDelete: Restrict)
+  importJobId    String?          @db.Uuid
+  importJob      ImportJob?       @relation(fields: [importJobId], references: [id], onDelete: Restrict)
+  rowHash        String?
+  createdAt      DateTime         @default(now())
+  updatedAt      DateTime         @updatedAt
+  createdById    String?          @db.Uuid
+  updatedById    String?          @db.Uuid
+  deletedAt      DateTime?
+  version        Int              @default(1)
+
+  @@index([tenantId, companyId, date])
+  @@index([projectId])
+  @@index([companyId, rowHash])
+  @@map("revenues")
+}
+
+// ───────────────────────────── PEOPLE ─────────────────────────────
+
+model Employee {
+  id           String      @id @default(uuid(7)) @db.Uuid
+  tenantId     String      @db.Uuid
+  companyId    String      @db.Uuid
+  company      Company     @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  userId       String?     @unique @db.Uuid
+  user         User?       @relation(fields: [userId], references: [id], onDelete: SetNull)
+  code         String // matricola
+  firstName    String
+  lastName     String
+  taxCode      String?
+  birthDate    DateTime?   @db.Date
+  email        String?
+  phone        String?
+  address      String?
+  qualification String?
+  departmentId String?     @db.Uuid
+  department   Department? @relation("EmployeeDepartment", fields: [departmentId], references: [id], onDelete: SetNull)
+  jobRoleId    String?     @db.Uuid
+  jobRole      JobRole?    @relation(fields: [jobRoleId], references: [id], onDelete: SetNull)
+  hireDate     DateTime?   @db.Date
+  status       String      @default("attivo") // attivo | cessato
+  anonymizedAt DateTime?
+  createdAt    DateTime    @default(now())
+  updatedAt    DateTime    @updatedAt
+  createdById  String?     @db.Uuid
+  updatedById  String?     @db.Uuid
+  deletedAt    DateTime?
+  version      Int         @default(1)
+
+  managedDepartments Department[]       @relation("DepartmentManager")
+  managedProjects    Project[]          @relation("ProjectManager")
+  managedSites       ConstructionSite[] @relation("SiteManager")
+  tasks              Task[]             @relation("TaskAssignee")
+  issues             Issue[]            @relation("IssueOwner")
+  contracts          Contract[]
+  assignments        SiteAssignment[]
+  attendance         Attendance[]
+  timesheetEntries   TimesheetEntry[]
+  leaveRequests      LeaveRequest[]
+  ppeDeliveries      PpeDelivery[]
+  trainingRecords    TrainingRecord[]
+  medicalFitness     MedicalFitness[]
+  safetyRecords      SafetyRecord[]
+
+  @@unique([companyId, code])
+  @@index([tenantId, companyId])
+  @@map("employees")
+}
+
+model JobRole {
+  id          String     @id @default(uuid(7)) @db.Uuid
+  tenantId    String     @db.Uuid
+  companyId   String     @db.Uuid
+  company     Company    @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  name        String
+  level       String?
+  createdAt   DateTime   @default(now())
+  updatedAt   DateTime   @updatedAt
+  createdById String?    @db.Uuid
+  updatedById String?    @db.Uuid
+  deletedAt   DateTime?
+  version     Int        @default(1)
+
+  employees Employee[]
+  contracts Contract[]
+
+  @@index([tenantId])
+  @@map("job_roles")
+}
+
+model Contract {
+  id           String    @id @default(uuid(7)) @db.Uuid
+  tenantId     String    @db.Uuid
+  companyId    String    @db.Uuid
+  employeeId   String    @db.Uuid
+  employee     Employee  @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+  jobRoleId    String?   @db.Uuid
+  jobRole      JobRole?  @relation(fields: [jobRoleId], references: [id], onDelete: SetNull)
+  type         String    @default("indeterminato") // indeterminato | determinato | apprendistato | somministrazione | collaborazione
+  ccnl         String?
+  level        String?
+  startDate    DateTime  @db.Date
+  endDate      DateTime? @db.Date
+  weeklyHours  Decimal   @default(40) @db.Decimal(5, 2)
+  hourlyCost   Decimal?  @db.Decimal(10, 2) // costo orario aziendale: dato riservato
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+  createdById  String?   @db.Uuid
+  updatedById  String?   @db.Uuid
+  deletedAt    DateTime?
+  version      Int       @default(1)
+
+  @@index([tenantId, employeeId])
+  @@map("contracts")
+}
+
+model SiteAssignment {
+  id          String           @id @default(uuid(7)) @db.Uuid
+  tenantId    String           @db.Uuid
+  companyId   String           @db.Uuid
+  employeeId  String           @db.Uuid
+  employee    Employee         @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+  siteId      String           @db.Uuid
+  site        ConstructionSite @relation(fields: [siteId], references: [id], onDelete: Restrict)
+  startDate   DateTime         @db.Date
+  endDate     DateTime?        @db.Date
+  notes       String?
+  createdAt   DateTime         @default(now())
+  updatedAt   DateTime         @updatedAt
+  createdById String?          @db.Uuid
+  updatedById String?          @db.Uuid
+  deletedAt   DateTime?
+  version     Int              @default(1)
+
+  @@index([tenantId, siteId])
+  @@map("site_assignments")
+}
+
+model Attendance {
+  id            String    @id @default(uuid(7)) @db.Uuid
+  tenantId      String    @db.Uuid
+  companyId     String    @db.Uuid
+  employeeId    String    @db.Uuid
+  employee      Employee  @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+  date          DateTime  @db.Date
+  type          String    @default("presenza") // presenza | ferie | permesso | malattia | infortunio | altro
+  ordinaryHours Decimal   @default(0) @db.Decimal(5, 2)
+  overtimeHours Decimal   @default(0) @db.Decimal(5, 2)
+  notes         String?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+  createdById   String?   @db.Uuid
+  updatedById   String?   @db.Uuid
+  deletedAt     DateTime?
+  version       Int       @default(1)
+
+  @@index([tenantId, employeeId, date])
+  @@map("attendance")
+}
+
+model TimesheetEntry {
+  id           String      @id @default(uuid(7)) @db.Uuid
+  tenantId     String      @db.Uuid
+  companyId    String      @db.Uuid
+  employeeId   String      @db.Uuid
+  employee     Employee    @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+  projectId    String      @db.Uuid
+  project      Project     @relation(fields: [projectId], references: [id], onDelete: Restrict)
+  subprojectId String?     @db.Uuid
+  subproject   Subproject? @relation(fields: [subprojectId], references: [id], onDelete: Restrict)
+  date         DateTime    @db.Date
+  hours        Decimal     @db.Decimal(5, 2)
+  description  String?
+  status       String      @default("bozza") // bozza | approvato
+  approvedAt   DateTime?
+  approvedById String?     @db.Uuid
+  createdAt    DateTime    @default(now())
+  updatedAt    DateTime    @updatedAt
+  createdById  String?     @db.Uuid
+  updatedById  String?     @db.Uuid
+  deletedAt    DateTime?
+  version      Int         @default(1)
+
+  cost Cost?
+
+  @@index([tenantId, projectId, date])
+  @@map("timesheet_entries")
+}
+
+model LeaveRequest {
+  id           String    @id @default(uuid(7)) @db.Uuid
+  tenantId     String    @db.Uuid
+  companyId    String    @db.Uuid
+  employeeId   String    @db.Uuid
+  employee     Employee  @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+  type         String    @default("ferie") // ferie | permesso | rol | altro
+  fromDate     DateTime  @db.Date
+  toDate       DateTime  @db.Date
+  hours        Decimal?  @db.Decimal(5, 2)
+  status       String    @default("richiesta") // richiesta | approvata | rifiutata
+  approvedById String?   @db.Uuid
+  approvedAt   DateTime?
+  notes        String?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+  createdById  String?   @db.Uuid
+  updatedById  String?   @db.Uuid
+  deletedAt    DateTime?
+  version      Int       @default(1)
+
+  @@index([tenantId, employeeId])
+  @@map("leave_requests")
+}
+
+// ───────────────────────────── SAFETY ─────────────────────────────
+
+model SafetyDocument {
+  id          String            @id @default(uuid(7)) @db.Uuid
+  tenantId    String            @db.Uuid
+  companyId   String            @db.Uuid
+  company     Company           @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  type        String // DVR | POS | PSC | DUVRI | PIMUS | altro
+  title       String
+  revision    String?
+  issueDate   DateTime?         @db.Date
+  reviewDate  DateTime?         @db.Date // scadenza revisione
+  status      String            @default("valido") // bozza | valido | da_aggiornare | superato
+  siteId      String?           @db.Uuid
+  site        ConstructionSite? @relation(fields: [siteId], references: [id], onDelete: Restrict)
+  supplierId  String?           @db.Uuid
+  supplier    Supplier?         @relation(fields: [supplierId], references: [id], onDelete: Restrict)
+  notes       String?
+  createdAt   DateTime          @default(now())
+  updatedAt   DateTime          @updatedAt
+  createdById String?           @db.Uuid
+  updatedById String?           @db.Uuid
+  deletedAt   DateTime?
+  version     Int               @default(1)
+
+  @@index([tenantId, companyId])
+  @@map("safety_documents")
+}
+
+model PpeItem {
+  id          String    @id @default(uuid(7)) @db.Uuid
+  tenantId    String    @db.Uuid
+  companyId   String    @db.Uuid
+  company     Company   @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  name        String
+  category    String    @default("I") // I | II | III
+  standard    String? // norma di riferimento (es. EN 397)
+  replaceMonths Int?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  createdById String?   @db.Uuid
+  updatedById String?   @db.Uuid
+  deletedAt   DateTime?
+  version     Int       @default(1)
+
+  deliveries PpeDelivery[]
+
+  @@index([tenantId])
+  @@map("ppe_items")
+}
+
+model PpeDelivery {
+  id          String    @id @default(uuid(7)) @db.Uuid
+  tenantId    String    @db.Uuid
+  companyId   String    @db.Uuid
+  employeeId  String    @db.Uuid
+  employee    Employee  @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+  ppeItemId   String    @db.Uuid
+  ppeItem     PpeItem   @relation(fields: [ppeItemId], references: [id], onDelete: Restrict)
+  deliveredAt DateTime  @db.Date
+  quantity    Int       @default(1)
+  size        String?
+  replaceBy   DateTime? @db.Date
+  signed      Boolean   @default(false)
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  createdById String?   @db.Uuid
+  updatedById String?   @db.Uuid
+  deletedAt   DateTime?
+  version     Int       @default(1)
+
+  @@index([tenantId, employeeId])
+  @@map("ppe_deliveries")
+}
+
+model TrainingCourse {
+  id            String    @id @default(uuid(7)) @db.Uuid
+  tenantId      String    @db.Uuid
+  companyId     String    @db.Uuid
+  company       Company   @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  name          String
+  reference     String? // riferimento normativo
+  hours         Decimal?  @db.Decimal(5, 1)
+  validityYears Int? // validità configurabile, non scritta nel codice
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+  createdById   String?   @db.Uuid
+  updatedById   String?   @db.Uuid
+  deletedAt     DateTime?
+  version       Int       @default(1)
+
+  records TrainingRecord[]
+
+  @@index([tenantId])
+  @@map("training_courses")
+}
+
+model TrainingRecord {
+  id          String         @id @default(uuid(7)) @db.Uuid
+  tenantId    String         @db.Uuid
+  companyId   String         @db.Uuid
+  employeeId  String         @db.Uuid
+  employee    Employee       @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+  courseId    String         @db.Uuid
+  course      TrainingCourse @relation(fields: [courseId], references: [id], onDelete: Restrict)
+  date        DateTime       @db.Date
+  expiresAt   DateTime?      @db.Date
+  outcome     String         @default("superato") // superato | non_superato | frequentato
+  provider    String?
+  createdAt   DateTime       @default(now())
+  updatedAt   DateTime       @updatedAt
+  createdById String?        @db.Uuid
+  updatedById String?        @db.Uuid
+  deletedAt   DateTime?
+  version     Int            @default(1)
+
+  @@index([tenantId, employeeId])
+  @@map("training_records")
+}
+
+// Sorveglianza sanitaria: SOLO giudizio di idoneità e scadenze (art. 9 GDPR, art. 25 D.Lgs. 81/08).
+// Nessuna diagnosi o referto: la cartella sanitaria resta al medico competente.
+model MedicalFitness {
+  id            String    @id @default(uuid(7)) @db.Uuid
+  tenantId      String    @db.Uuid
+  companyId     String    @db.Uuid
+  employeeId    String    @db.Uuid
+  employee      Employee  @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+  visitDate     DateTime  @db.Date
+  judgement     String // idoneo | idoneo_con_prescrizioni | idoneo_con_limitazioni | non_idoneo_temporaneo | non_idoneo
+  prescriptions String?
+  nextVisitDate DateTime? @db.Date
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+  createdById   String?   @db.Uuid
+  updatedById   String?   @db.Uuid
+  deletedAt     DateTime?
+  version       Int       @default(1)
+
+  @@index([tenantId, employeeId])
+  @@map("medical_fitness")
+}
+
+model SafetyRecord {
+  id               String            @id @default(uuid(7)) @db.Uuid
+  tenantId         String            @db.Uuid
+  companyId        String            @db.Uuid
+  company          Company           @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  type             String // non_conformita | incidente | quasi_incidente | segnalazione
+  date             DateTime          @db.Date
+  title            String
+  description      String?
+  severity         String            @default("media")
+  status           String            @default("aperta") // aperta | in_lavorazione | chiusa
+  correctiveAction String?
+  daysLost         Int?
+  siteId           String?           @db.Uuid
+  site             ConstructionSite? @relation(fields: [siteId], references: [id], onDelete: Restrict)
+  projectId        String?           @db.Uuid
+  project          Project?          @relation(fields: [projectId], references: [id], onDelete: Restrict)
+  employeeId       String?           @db.Uuid
+  employee         Employee?         @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+  dueDate          DateTime?         @db.Date
+  closedAt         DateTime?
+  createdAt        DateTime          @default(now())
+  updatedAt        DateTime          @updatedAt
+  createdById      String?           @db.Uuid
+  updatedById      String?           @db.Uuid
+  deletedAt        DateTime?
+  version          Int               @default(1)
+
+  @@index([tenantId, companyId, type])
+  @@map("safety_records")
+}
