@@ -1,0 +1,14 @@
+# Anteprima online su Render (piano gratuito): New → Blueprint → seleziona questo repository.
+# Un solo servizio con database interno e dati dimostrativi, ricreati a ogni riavvio.
+services:
+  - type: web
+    name: veltris-demo
+    runtime: docker
+    dockerfilePath: ./Dockerfile.demo
+    plan: free
+    region: frankfurt
+    healthCheckPath: /login
+    autoDeploy: true
+    envVars:
+      - key: COOKIE_SECURE
+        value: "true"

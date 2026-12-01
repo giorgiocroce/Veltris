@@ -29,6 +29,10 @@ Al primo avvio vengono generate in automatico le password del database e la chia
 | Ripartire da zero (**cancella tutti i dati**) | `docker compose down -v` e poi `docker compose up --build` |
 | Avviare senza dati dimostrativi | `SEED_DEMO=false docker compose up --build` (su database vuoto) |
 
+### Anteprima online senza installare nulla
+
+Il repository contiene un `render.yaml`: su [Render](https://render.com) → **New → Blueprint** → seleziona questo repository → **Apply**. Viene creato un unico servizio gratuito (`Dockerfile.demo`) con database interno e dati dimostrativi. È solo un'anteprima: il servizio si sospende dopo 15 minuti di inattività (la riapertura richiede circa un minuto) e a ogni riavvio i dati tornano quelli dimostrativi.
+
 ### Utenti dimostrativi
 
 Password per tutti: `Veltris2026!` (solo per la demo: non usarla con dati reali).
