@@ -265,7 +265,7 @@ async function main() {
     const lastDate = minDate(end, today);
     const elapsedMonths = Math.max(1, monthsBetween(start, lastDate) + 1);
     const progressRatio = p.status === 'chiusa' ? 1 : Math.min(0.97, elapsedMonths / totalMonths);
-    const overrun = p.overrun ?? between(0.97, 1.03);
+    const overrun = p.overrun ?? between(0.9, 0.97);
 
     // Costi mensili per categoria (curva a campana leggera)
     for (let mi = 0; mi < elapsedMonths; mi++) {
@@ -400,8 +400,8 @@ async function main() {
   // Spese di struttura non imputate a commessa
   for (let mi = 23; mi >= 0; mi--) {
     const date = addDays(addMonths(today, -mi), -today.getUTCDate() + 10);
-    await prisma.cost.create({ data: { ...base, date, amount: money(between(18000, 24000)), description: 'Costi di sede (affitto, utenze, amministrazione)', origin: 'import', categoryId: cat.GEN, costCenterId: cc.sede.id } });
-    await prisma.cost.create({ data: { ...base, date, amount: money(between(6000, 9500)), description: 'Manutenzione mezzi e attrezzature', origin: 'import', categoryId: cat.NOL, costCenterId: cc.mezzi.id, supplierId: sup.nol } });
+    await prisma.cost.create({ data: { ...base, date, amount: money(between(9000, 12500)), description: 'Costi di sede (affitto, utenze, amministrazione)', origin: 'import', categoryId: cat.GEN, costCenterId: cc.sede.id } });
+    await prisma.cost.create({ data: { ...base, date, amount: money(between(2500, 4500)), description: 'Manutenzione mezzi e attrezzature', origin: 'import', categoryId: cat.NOL, costCenterId: cc.mezzi.id, supplierId: sup.nol } });
   }
 
   // DVR aziendale

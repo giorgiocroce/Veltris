@@ -62,12 +62,14 @@ export interface ResourceDef {
   defaultSort: { field: string; dir: 'asc' | 'desc' };
   /** campo che lega la risorsa a una commessa (per l'ambito "solo commesse assegnate") */
   projectField?: string;
+  /** campo cantiere: con ambito "assegnate" si vedono solo i record dei cantieri delle proprie commesse (o senza cantiere) */
+  siteField?: string;
   /** campo che lega la risorsa a un dipendente (un utente senza `people.employee.view` vede solo i propri record) */
   employeeField?: string;
   /** record non più modificabili quando il campo assume uno di questi valori */
   lockedWhen?: { field: string; values: string[] };
   /** il record ha un'azione di approvazione */
-  approvable?: { field: string; from: string[]; to: string; atField?: string; byField?: string };
+  approvable?: { field: string; from: string[]; to: string; rejectTo?: string; atField?: string; byField?: string };
   /** documenti allegabili */
   attachable?: boolean;
   /** pagina di dettaglio dedicata nell'interfaccia */
@@ -428,7 +430,7 @@ const defs: ResourceDef[] = [
   },
   {
     key: 'assignments', module: 'people', perm: 'assignment', model: 'siteAssignment', label: 'Assegnazione a cantiere', labelPlural: 'Assegnazioni a cantiere',
-    titleFields: ['startDate'], searchFields: ['notes'], defaultSort: { field: 'startDate', dir: 'desc' }, employeeField: 'employeeId',
+    titleFields: ['startDate'], searchFields: ['notes'], defaultSort: { field: 'startDate', dir: 'desc' }, employeeField: 'employeeId', siteField: 'siteId',
     fields: [
       employeeRef(), siteRef(true),
       { name: 'startDate', label: 'Dal', type: 'date', required: true, list: true },
@@ -467,7 +469,7 @@ const defs: ResourceDef[] = [
     key: 'leaves', module: 'people', perm: 'leave', model: 'leaveRequest', label: 'Richiesta ferie/permesso', labelPlural: 'Ferie e permessi',
     titleFields: ['type'], searchFields: ['notes'], defaultSort: { field: 'fromDate', dir: 'desc' }, employeeField: 'employeeId',
     lockedWhen: { field: 'status', values: ['approvata', 'rifiutata'] },
-    approvable: { field: 'status', from: ['richiesta'], to: 'approvata', atField: 'approvedAt', byField: 'approvedById' },
+    approvable: { field: 'status', from: ['richiesta'], to: 'approvata', rejectTo: 'rifiutata', atField: 'approvedAt', byField: 'approvedById' },
     fields: [
       employeeRef(),
       { name: 'type', label: 'Tipo', type: 'select', options: OPTIONS.leaveType, default: 'ferie', required: true, list: true, filter: true },
@@ -482,7 +484,7 @@ const defs: ResourceDef[] = [
   // ─────────── Safety ───────────
   {
     key: 'safetyDocuments', module: 'safety', perm: 'document', model: 'safetyDocument', label: 'Documento di sicurezza', labelPlural: 'Documenti di sicurezza',
-    titleFields: ['type', 'title'], searchFields: ['title', 'revision'], defaultSort: { field: 'reviewDate', dir: 'asc' }, attachable: true,
+    titleFields: ['type', 'title'], searchFields: ['title', 'revision'], defaultSort: { field: 'reviewDate', dir: 'asc' }, attachable: true, siteField: 'siteId',
     fields: [
       { name: 'type', label: 'Tipo', type: 'select', options: OPTIONS.safetyDocType, required: true, list: true, filter: true },
       { name: 'title', label: 'Titolo', type: 'text', required: true, list: true },
